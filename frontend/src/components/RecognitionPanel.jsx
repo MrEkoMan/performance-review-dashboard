@@ -8,6 +8,8 @@ import {
   uploadRecognitionAttachment,
 } from "../api/performanceApi.js";
 import AttachmentsPanel from "./AttachmentsPanel.jsx";
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 
 const API_ROOT = "http://localhost:8080";
 
@@ -69,6 +71,8 @@ function RecognitionPanel({
   const [categoryFilter, setCategoryFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   // One-step create-with-screenshot: an optional file selected when creating a
   // recognition. When present, submit uses createRecognitionWithAttachment
@@ -177,6 +181,7 @@ function RecognitionPanel({
         await onCreate(form);
       }
       closeForm();
+      showToast(editing ? "Recognition updated" : "Recognition added");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -184,16 +189,21 @@ function RecognitionPanel({
     }
   }
 
-  async function remove(item) {
-    if (!window.confirm(`Delete the recognition "${item.summary}"?`)) {
-      return;
-    }
-    try {
-      setError("");
-      await onDelete(item.id);
-    } catch (err) {
-      setError(err.message);
-    }
+  function remove(item) {
+    setConfirmState({
+      title: "Delete recognition",
+      message: `Delete the recognition "${item.summary}"? This cannot be undone.`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          setError("");
+          await onDelete(item.id);
+          showToast("Recognition deleted");
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
   }
 
   // Upload handler for AttachmentsPanel in the edit dialog; wraps the shared
@@ -389,6 +399,19 @@ function RecognitionPanel({
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

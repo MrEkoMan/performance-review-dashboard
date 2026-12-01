@@ -9,6 +9,7 @@ import LoginPage from "./pages/LoginPage.jsx";
 
 import { getSettings } from "./api/performanceApi.js";
 import AppShell from "./components/AppShell.jsx";
+import ToastProvider from "./components/Toast.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import { useAuth } from "./context/useAuth.js";
 import { buildTheme, ThemeModeContext } from "./theme.jsx";
@@ -56,21 +57,23 @@ function App() {
   return (
     <ThemeModeContext.Provider value={{ mode, setMode }}>
       <ThemeProvider theme={theme}>
-        <CssBaseline />
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
+        <ToastProvider>
+          <CssBaseline />
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
 
-          <Route
-            path="*"
-            element={
-              <RequireAuth user={user} ready={ready}>
-                <AppShell>
-                  <AuthRoutes />
-                </AppShell>
-              </RequireAuth>
-            }
-          />
-        </Routes>
+            <Route
+              path="*"
+              element={
+                <RequireAuth user={user} ready={ready}>
+                  <AppShell>
+                    <AuthRoutes />
+                  </AppShell>
+                </RequireAuth>
+              }
+            />
+          </Routes>
+        </ToastProvider>
       </ThemeProvider>
     </ThemeModeContext.Provider>
   )

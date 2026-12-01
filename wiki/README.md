@@ -2,7 +2,10 @@
 
 This wiki documents the functionality currently implemented in the
 Performance Review Dashboard. The broader product direction is described in
-the [Engineering Manager OS roadmap](engineering_manager_os_roadmap.md).
+the [Engineering Manager OS roadmap](engineering_manager_os_roadmap.md),
+which now carries Phase 3: a UX audit with a phased workflow-optimization
+plan (friction removal, dashboard triage, a 1:1 meeting workspace,
+review-prep mode, and polish).
 
 ## Implemented features
 

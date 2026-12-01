@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Archive, ArrowLeft, Undo2, X } from "lucide-react";
+import { Archive, ArrowLeft, NotepadText, Undo2, X } from "lucide-react";
 import { Box, Dialog, Tab, Tabs } from "@mui/material";
 
 import {
@@ -26,7 +26,6 @@ import {
     getTimeline,
     updateGoal,
     updateDevelopmentPlan,
-    updateNote,
     updateOneOnOne,
     upsertOnboardingProfile,
     updateFollowUp,
@@ -36,7 +35,9 @@ import {
     restoreEngineer,
 } from "../api/performanceApi.js";
 
-import AddNoteForm from "../components/AddNoteForm.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { useToast } from "../components/Toast.jsx";
+import { useCapture, useCaptureSaved } from "../components/CaptureDrawer.jsx";
 import JiraEvidencePanel from "../components/JiraEvidencePanel.jsx";
 import GitEvidencePanel from "../components/GitEvidencePanel.jsx";
 import Metrics from "../components/Metrics.jsx";
@@ -44,6 +45,7 @@ import NotesTable from "../components/NotesTables.jsx";
 import GoalsPanel from "../components/GoalsPanel.jsx";
 import DevelopmentPlanPanel from "../components/DevelopmentPlanPanel.jsx";
 import OneOnOnesPanel from "../components/OneOnOnesPanel.jsx";
+import OneOnOnePrepPanel from "../components/OneOnOnePrepPanel.jsx";
 import OnboardingProfilePanel from "../components/OnboardingProfilePanel.jsx";
 import AIInsightsPanel from "../components/AIInsightsPanel.jsx";
 import FollowUpsPanel from "../components/FollowUpsPanel.jsx";
@@ -54,8 +56,11 @@ import { useAuth } from "../context/useAuth.js";
 
 function EngineerProfilePage() {
     const { engineerId } = useParams();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { user } = useAuth();
+    const { showToast } = useToast();
+    const { openCapture } = useCapture();
+    const [confirmState, setConfirmState] = useState(null);
     // Managers see the full management surface; engineers get a read-only
     // profile with a self-context composer on the evidence tab.
     const isManager = user?.role === "manager";
@@ -74,10 +79,20 @@ function EngineerProfilePage() {
     const [timeline, setTimeline] = useState([]);
     const [developmentPlans, setDevelopmentPlans] = useState([]);
     const [onboardingProfile, setOnboardingProfile] = useState(null);
-    const [noteToEdit, setNoteToEdit] = useState(null);
-    const [activeTab, setActiveTab] = useState(
-        () => searchParams.get("tab") || "overview"
-    );
+    // The active tab lives in the URL (?tab=...), so a reload, shared link,
+    // or browser back button returns to the section the user was on.
+    const activeTab = searchParams.get("tab") || "overview";
+
+    function setActiveTab(nextTab) {
+        setSearchParams(
+            (current) => {
+                const params = new URLSearchParams(current);
+                params.set("tab", nextTab);
+                return params;
+            },
+            { replace: true },
+        );
+    }
     const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
     const [departureReason, setDepartureReason] = useState("resigned");
     const [departureDate, setDepartureDate] = useState("");
@@ -153,21 +168,17 @@ function EngineerProfilePage() {
     }, [engineerId]);
 
     function handleEditNote(note) {
-        setNoteToEdit(note);
-
-        window.scrollTo({
-            top: 0,
-            behavior: "smooth",
-        });
+        // Editing opens the shared capture drawer pre-filled; the triggering
+        // table row stays in place (no scroll-to-top teleport).
+        openCapture({ note });
     }
 
-    async function handleNoteCreated() {
-        await loadProfile();
-    }
-
-    function handleCancelEdit() {
-        setNoteToEdit(null);
-    }
+    // The capture drawer is app-level; when a note is created/updated from it
+    // (including the engineer's own "Add my context" flow), refresh the
+    // profile data so the evidence tab reflects it immediately.
+    useCaptureSaved(() => {
+        loadProfile();
+    });
 
     // Engineers may only edit their own self-context entries; manager-recorded
     // evidence is read-only for them. Managers can edit everything.
@@ -178,50 +189,25 @@ function EngineerProfilePage() {
         return isSelfProfile && note.authorRole === "engineer";
     }
 
-    async function handleUpdateNote(note) {
-        try {
-            setError("");
-
-            await updateNote(note.id, {
-                engineerId: Number(note.engineerId),
-                noteDate: note.noteDate,
-                category: note.category,
-                summary: note.summary,
-                details: note.details,
-                impact: note.impact,
-                followUpNeeded: note.followUpNeeded,
-                reviewCycle: note.reviewCycle,
-            });
-
-            setNoteToEdit(null);
-            await loadProfile();
-        } catch (err) {
-            console.error("Failed to update note:", err);
-            setError(err.message);
-            throw err;
-        }
-    }
-
     async function handleDeleteNote(noteId) {
-        const confirmed = window.confirm("Are you sure you want to delete this note?");
+        setConfirmState({
+            title: "Delete note",
+            message: "Are you sure you want to delete this note?",
+            destructive: true,
+            onConfirm: async () => {
+                try {
+                    setError("");
 
-        if (!confirmed) {
-            return;
-        }
+                    await deleteNote(noteId);
+                    showToast("Note deleted");
 
-        try {
-            setError("");
-
-            await deleteNote(noteId);
-            if (noteToEdit?.id === noteId) {
-                setNoteToEdit(null);
-            }
-
-            await loadProfile();
-        } catch (err) {
-            console.error("Failed to delete note:", err);
-            setError(err.message);
-        }
+                    await loadProfile();
+                } catch (err) {
+                    console.error("Failed to delete note:", err);
+                    setError(err.message);
+                }
+            },
+        });
     }
 
     async function handleCreateGoal(goal) {
@@ -303,16 +289,21 @@ function EngineerProfilePage() {
     }
 
     async function handleRestore() {
-        if (!window.confirm(`Restore ${engineer?.name} to the active roster? Their history stays intact and they reappear on the dashboard.`)) {
-            return;
-        }
-        try {
-            setError("");
-            await restoreEngineer(engineerId);
-            await loadProfile();
-        } catch (err) {
-            setError(err.message);
-        }
+        setConfirmState({
+            title: "Restore engineer",
+            message: `Restore ${engineer?.name} to the active roster? Their history stays intact and they reappear on the dashboard.`,
+            confirmLabel: "Restore",
+            onConfirm: async () => {
+                try {
+                    setError("");
+                    await restoreEngineer(engineerId);
+                    showToast(`${engineer?.name} restored to active`);
+                    await loadProfile();
+                } catch (err) {
+                    setError(err.message);
+                }
+            },
+        });
     }
 
     async function handleCreateOneOnOne(meeting) {
@@ -327,6 +318,13 @@ function EngineerProfilePage() {
 
     async function handleDeleteOneOnOne(meetingId) {
         await deleteOneOnOne(meetingId);
+        await loadProfile();
+    }
+
+    // The 1:1 prep panel mutates meetings (create or append topics) directly;
+    // this reload keeps the page's meeting list in sync so the 1:1 history
+    // panel reflects the change without a manual refresh.
+    async function handleCreateOneOnOneReload() {
         await loadProfile();
     }
 
@@ -405,8 +403,33 @@ function EngineerProfilePage() {
         )[0];
     const latestRecognition = recognitions[0];
 
+    // The next scheduled 1:1 anchors the prep brief; the same filter/sort the
+    // OneOnOnesPanel metrics use, hoisted here so the panel receives it.
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const nextScheduledMeetingDate = oneOnOnes
+        .filter(
+            (meeting) =>
+                meeting.status === "scheduled" &&
+                meeting.meetingDate >= todayStr,
+        )
+        .sort((first, second) =>
+            first.meetingDate.localeCompare(second.meetingDate),
+        )[0]?.meetingDate;
+
     return (
         <main>
+            <ConfirmDialog
+                open={Boolean(confirmState)}
+                title={confirmState?.title}
+                message={confirmState?.message}
+                confirmLabel={confirmState?.confirmLabel}
+                destructive={confirmState?.destructive}
+                onCancel={() => setConfirmState(null)}
+                onConfirm={() => {
+                    confirmState?.onConfirm?.();
+                    setConfirmState(null);
+                }}
+            />
             <section className="engineer-profile">
                 <Link to="/" className="back-link">
                     <ArrowLeft size={18} />
@@ -629,22 +652,20 @@ function EngineerProfilePage() {
                                 onNotesChanged={loadProfile}
                             />
                         )}
-                        {isManager ? (
-                            <AddNoteForm
-                                engineers={engineers}
-                                noteToEdit={noteToEdit}
-                                onNoteCreated={handleNoteCreated}
-                                onNoteUpdated={handleUpdateNote}
-                                onCancelEdit={handleCancelEdit}
-                            />
-                        ) : (
-                            <AddNoteForm
-                                engineers={engineers}
-                                onNoteCreated={handleNoteCreated}
-                                engineerMode
-                                fixedEngineerId={engineerId}
-                            />
-                        )}
+                        <button
+                            type="button"
+                            className="secondary-button evidence-capture-cta"
+                            onClick={() =>
+                                openCapture({
+                                    engineerId: engineerId,
+                                })
+                            }
+                        >
+                            <NotepadText size={15} />
+                            {isManager
+                                ? "Log evidence for this engineer"
+                                : "Add my context"}
+                        </button>
                         <NotesTable
                             notes={safeNotes}
                             loading={loading}
@@ -713,8 +734,17 @@ function EngineerProfilePage() {
                             onCreate={handleCreateOneOnOne}
                             onUpdate={handleUpdateOneOnOne}
                             onDelete={handleDeleteOneOnOne}
+                            onFollowUp={isManager ? handleCreateFollowUp : null}
                             readOnly={!isManager}
                         />
+                        {isManager && (
+                            <OneOnOnePrepPanel
+                                engineerId={engineerId}
+                                nextMeetingDate={nextScheduledMeetingDate}
+                                meetings={oneOnOnes}
+                                onMeetingChanged={handleCreateOneOnOneReload}
+                            />
+                        )}
                     </>
                 )}
 

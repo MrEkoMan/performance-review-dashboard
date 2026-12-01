@@ -1,5 +1,7 @@
 import { useNavigate } from "react-router-dom";
 
+// Phase 3.1: selecting an engineer navigates straight to their profile.
+// "All Engineers" (empty value) just clears the filter without navigating.
 function EngineerFilter({
     engineers,
     selectedEngineer,
@@ -9,12 +11,12 @@ function EngineerFilter({
 }) {
     const navigate = useNavigate();
 
-    function handleViewProfile() {
-        if (!selectedEngineer) {
-            return;
-        }
+    function handleEngineerChange(value) {
+        onEngineerChange(value);
 
-        navigate(`/engineers/${selectedEngineer}`);
+        if (value) {
+            navigate(`/engineers/${value}`);
+        }
     }
 
     return (
@@ -25,7 +27,7 @@ function EngineerFilter({
                 <select
                     id="engineer-filter"
                     value={selectedEngineer ?? ""}
-                    onChange={(event) => onEngineerChange(event.target.value)}
+                    onChange={(event) => handleEngineerChange(event.target.value)}
                 >
                     <option value="">All Engineers</option>
 
@@ -48,14 +50,6 @@ function EngineerFilter({
                 />
                 <label htmlFor="include-archived">Include archived</label>
             </div>
-
-            <button
-                type="button"
-                className="secondary-button view-profile-button"
-                onClick={handleViewProfile}
-                disabled={!selectedEngineer}>
-                    View Profile
-            </button>
         </div>
     );
 }

@@ -17,7 +17,7 @@ import (
 // azure_openai, and openrouter; anthropic, gemini, and ollama each have their
 // own request/response shape.
 type aiClient interface {
-	analyze(ctx context.Context, prompt string) (string, error)
+	analyze(ctx context.Context, preamble, prompt string) (string, error)
 }
 
 // aiHTTPClient is the shared outbound HTTP client for provider calls. It is a
@@ -51,6 +51,11 @@ func newAIClient(provider string, config aiProviderConfig) (aiClient, error) {
 }
 
 const aiAnalysisPreamble = "You are assisting a people manager preparing a holistic performance review. Analyze only the evidence provided and respond in GitHub-flavored markdown. Where the evidence is thin, say so plainly rather than inventing conclusions."
+
+// aiOneOnOnePrepPreamble frames the model as a meeting-preparation assistant
+// rather than a review analyst; the brief it produces is advisory and
+// manager-only because it is built from private meeting notes.
+const aiOneOnOnePrepPreamble = "You are assisting a people manager preparing for an upcoming one-on-one meeting. Analyze only the evidence provided and respond in GitHub-flavored markdown. Every statement must trace to the evidence; where the evidence is thin, say so plainly rather than inventing conclusions. The output is advisory and manager-only."
 
 // aiCompletion sends the prepared request, validates the status, decodes the
 // JSON body, and hands the payload to the provider-specific extractor. Error
@@ -93,11 +98,11 @@ type openAICompatibleClient struct {
 	config aiProviderConfig
 }
 
-func (client openAICompatibleClient) analyze(ctx context.Context, prompt string) (string, error) {
+func (client openAICompatibleClient) analyze(ctx context.Context, preamble, prompt string) (string, error) {
 	payload, err := json.Marshal(map[string]any{
 		"model": client.config.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": aiAnalysisPreamble},
+			{"role": "system", "content": preamble},
 			{"role": "user", "content": prompt},
 		},
 		"max_tokens":  4096,
@@ -124,16 +129,16 @@ type azureOpenAIClient struct {
 	openAICompatibleClient
 }
 
-func (client azureOpenAIClient) analyze(ctx context.Context, prompt string) (string, error) {
+func (client azureOpenAIClient) analyze(ctx context.Context, preamble, prompt string) (string, error) {
 	if client.config.APIVersion == "" {
-		return client.openAICompatibleClient.analyze(ctx, prompt)
+		return client.openAICompatibleClient.analyze(ctx, preamble, prompt)
 	}
 	inner := client.openAICompatibleClient.config
 	endpoint := strings.TrimRight(inner.BaseURL, "/") + "/chat/completions?api-version=" + inner.APIVersion
 	payload, err := json.Marshal(map[string]any{
 		"model": inner.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": aiAnalysisPreamble},
+			{"role": "system", "content": preamble},
 			{"role": "user", "content": prompt},
 		},
 		"max_tokens":  4096,
@@ -157,11 +162,11 @@ type anthropicClient struct {
 	config aiProviderConfig
 }
 
-func (client anthropicClient) analyze(ctx context.Context, prompt string) (string, error) {
+func (client anthropicClient) analyze(ctx context.Context, preamble, prompt string) (string, error) {
 	payload, err := json.Marshal(map[string]any{
 		"model":      client.config.Model,
 		"max_tokens": 4096,
-		"system":     aiAnalysisPreamble,
+		"system":     preamble,
 		"messages":   []map[string]string{{"role": "user", "content": prompt}},
 	})
 	if err != nil {
@@ -184,10 +189,10 @@ type geminiClient struct {
 	config aiProviderConfig
 }
 
-func (client geminiClient) analyze(ctx context.Context, prompt string) (string, error) {
+func (client geminiClient) analyze(ctx context.Context, preamble, prompt string) (string, error) {
 	payload, err := json.Marshal(map[string]any{
 		"contents": []map[string]any{
-			{"parts": []map[string]string{{"text": aiAnalysisPreamble + "\n\n" + prompt}}},
+			{"parts": []map[string]string{{"text": preamble + "\n\n" + prompt}}},
 		},
 		"generationConfig": map[string]any{
 			"maxOutputTokens": 4096,
@@ -212,12 +217,12 @@ type ollamaClient struct {
 	config aiProviderConfig
 }
 
-func (client ollamaClient) analyze(ctx context.Context, prompt string) (string, error) {
+func (client ollamaClient) analyze(ctx context.Context, preamble, prompt string) (string, error) {
 	payload, err := json.Marshal(map[string]any{
-		"model": client.config.Model,
+		"model":  client.config.Model,
 		"stream": false,
 		"messages": []map[string]string{
-			{"role": "system", "content": aiAnalysisPreamble},
+			{"role": "system", "content": preamble},
 			{"role": "user", "content": prompt},
 		},
 	})

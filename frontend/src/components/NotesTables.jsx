@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Pencil, Trash, Trash2 } from "lucide-react";
 
 function NotesTable({
@@ -6,8 +7,11 @@ function NotesTable({
     onEdit,
     onDelete,
     canEditNote = () => true,
+    resultCount,
+    totalCount,
 }) {
     const safeNotes = Array.isArray(notes) ? notes : [];
+    const showCounts = Number.isInteger(resultCount) && Number.isInteger(totalCount);
 
     if (loading) {
         return <p>Loading notes...</p>
@@ -15,7 +19,14 @@ function NotesTable({
 
     return (
         <section>
-            <h2>Performance Evidence</h2>
+            <div className="notes-table-heading">
+                <h2>Performance Evidence</h2>
+                {showCounts && (
+                    <p className="results-count">
+                        Showing {resultCount} of {totalCount} notes
+                    </p>
+                )}
+            </div>
 
             <table className="notes-table">
                 <thead>
@@ -40,7 +51,12 @@ function NotesTable({
                             <tr key={note.id}>
                                 <td>{note.noteDate}</td>
                                 <td>
-                                    {note.engineerName}
+                                    <Link
+                                        className="note-engineer-link"
+                                        to={`/engineers/${note.engineerId}`}
+                                    >
+                                        {note.engineerName}
+                                    </Link>
                                     {note.authorRole === "engineer" && (
                                         <span className="engineer-note-badge">
                                             Engineer-provided

@@ -559,6 +559,14 @@ Performance information and integration credentials are sensitive.
 
 # Suggested Delivery Sequence
 
+Phases 2A and 2B are implemented. Phase 2C is implemented apart from Slack
+recognition import, Microsoft Teams integration, and synchronization
+history. Phase 2D is partially implemented (AI insights and 1:1 preparation
+with local-model support); review drafting, promotion packets, evidence gap
+analysis, and natural-language querying remain. Phase 3 (UX optimization) is
+planned and sequenced in the Implementation Plan above; it interleaves with
+the remaining 2C/2D work where the plan notes say so.
+
 ## Phase 2A: Manager Workflow
 
 1. Engineer profiles.
@@ -598,6 +606,156 @@ Performance information and integration credentials are sensitive.
 6. Promotion packet drafting.
 7. Natural-language querying.
 8. Local-model support.
+
+---
+
+# Phase 3: UX Audit and Workflow Optimization
+
+An end-to-end UX audit (2026-11-24) assessed the tool against the three loops
+it actually serves:
+
+1. **Daily/triage loop** (2–5 min): "What needs my attention today?" — scan
+   the dashboard, act or defer.
+2. **Capture loop** (throughout the week): record evidence as it happens —
+   friction here directly causes lost evidence.
+3. **Preparation loop** (weekly/biweekly): prep 1:1s; semiannually, prepare
+   reviews.
+
+Every work item below is scored against those loops. Effort scale:
+S < 1 day, M = 1–3 days, L = 1–2 weeks.
+
+## Findings
+
+### A. The dashboard is a filing cabinet, not a workspace (High impact — triage loop)
+
+* The dashboard stacks six full panels vertically (Needs Attention, Upcoming
+  1:1s, Overdue Follow-ups, Goal Status, Evidence Recency, Review Readiness),
+  then the engineer filter, search, two always-expanded forms, and the notes
+  table — roughly three screens of scrolling with no prioritized anchor.
+* Each panel filters separately; the manager mentally merges six lists to
+  answer "who needs attention?" Needs Attention already computes this
+  (severity-ranked, cross-source) but is only the first scroll item among
+  peers.
+* The two always-open forms occupy prime space on the busiest page; the data
+  the manager scans constantly sits below them.
+* Metrics (total notes, category counts) are vanity metrics — no trend, no
+  comparison, no action.
+* Seven API calls fire on mount sequentially; first paint of the panels is
+  slower than it needs to be.
+
+### B. Capture friction is the biggest threat to data quality (High impact — capture loop)
+
+* Eleven flows use `window.confirm`, including trivially reversible ones
+  (toggling an addressed topic, removing a prep brief). Native dialogs feel
+  hostile and do not match the themed UI.
+* Success is invisible: zero toasts anywhere — only errors render. Silence
+  after save invites double-entry and distrust.
+* Note category defaults to "Business Impact", biasing every lazy capture.
+* No quick-capture from anywhere; evidence entry requires being on the
+  dashboard or profile page.
+
+### C. The 1:1 workflow is split across three disconnected places (High impact — prep loop)
+
+A 1:1 currently touches the dashboard's Upcoming 1:1s panel, the profile's
+1:1 history panel, the prep brief panel, and the follow-ups tab. The manager
+context-switches mid-conversation. The prep loop needs one screen containing:
+who is being met, what happened since last time, open topics from last time,
+questions to ask, and what to commit to. All the pieces exist (prep briefs,
+topic addressed-toggles, record-as-follow-up); they live in four places.
+
+### D. Engineer profile: ten tabs is a lot of structure for one person (Medium impact)
+
+The tab bar already wraps (scrollable variant fighting it). Development Plan
+and Goals are one mental model (plan → goals); AI insights live in their own
+tab rather than embedded where they are used.
+
+### E. Settings page is unguided (Low impact, high first-impression)
+
+Integrations, AI providers, review periods, and theme share one page with no
+setup sequence. First-run managers must discover that an AI provider unlocks
+prep briefs and insights, and integration credentials unlock evidence
+harvesting.
+
+### F. Consistency and trust details
+
+* Date handling is inconsistent (`toISOString().slice(0, 10)`,
+  `new Date(date + "Z")`) — timezone-fragile; the overdue logic depends on it.
+* Accessibility is thin (46 aria attributes across 30 components; icon-only
+  buttons sometimes unlabeled; `window.confirm` is screen-reader-hostile).
+* Loading states are text-only; inconsistent skeletons cause layout jump.
+* No destructive-action undo; confirm-everything is the current compensating
+  behavior.
+
+## Implementation Plan
+
+### Phase 3.1 — Friction removal (quick wins, ~1 week)
+
+1. Toast/notification system (MUI Snackbar) for all success paths; replace
+   `window.confirm` with a styled ConfirmDialog, keeping confirmation only
+   for deletes. (M) — new `Toast.jsx` / `ConfirmDialog.jsx`; touch all
+   11 confirm sites.
+2. Clickable engineer names in the notes table and dashboard rows; remove
+   the select → View Profile two-step. (S)
+3. Collapsible "Log evidence" form (dialog on dashboard, inline on profile);
+   default category to a neutral value until the summary is typed. (S)
+4. Central date-helpers module (`todayStr()`, `parseDay()`); replace ad-hoc
+   `toISOString` slicing across the app. (S)
+
+### Phase 3.2 — Dashboard as a triage workspace (~1–2 weeks)
+
+1. "Today" summary strip: counts only, computed from the existing endpoints
+   (high-priority signals, upcoming 1:1s this week, overdue follow-ups). (S)
+2. Restructure the layout: Needs Attention as the hero panel; Upcoming 1:1s
+   and Overdue Follow-ups side by side; Goal Status, Evidence Recency, and
+   Review Readiness in a collapsed/secondary row. (M)
+3. Replace vanity metrics with actionable ones: notes per engineer vs.
+   target cadence, evidence entering the current review cycle, open
+   follow-up aging. (M)
+4. Single dashboard data loader (parallel `Promise.all` with per-panel
+   skeletons). (S)
+
+### Phase 3.3 — The 1:1 meeting workspace (~2 weeks, the flagship)
+
+1. New route `/engineers/:id/one-on-ones/:meetingId` (or dialog) combining:
+   the prep brief, prior-meeting topics with addressed toggles and
+   record-as-follow-up actions, the current agenda, and post-meeting
+   capture. (L)
+2. "Prepare" links on the dashboard route straight into it; after-meeting
+   state: mark completed, capture outcomes, convert open topics to
+   follow-ups in one pass. (M)
+3. Record follow-ups directly from unchecked suggested questions in the
+   prep brief, not only after adding them to a meeting. (S)
+4. Retire the standalone prep panel once the workspace is live; keep the
+   1:1 history panel. (S)
+
+### Phase 3.4 — Review-prep mode (aligns with Phase 2D) (~2 weeks)
+
+1. Review-cycle selector as a global context (currently scattered
+   per-note/per-goal). (M)
+2. "Review pack" view per engineer: timeline, evidence, goals, and
+   recognition scoped to the cycle, exportable to Markdown. (L)
+3. Evidence-gap surfacing in the pack (categories with no evidence this
+   cycle) — pre-work for the Phase 2D AI gap analysis. (M)
+
+### Phase 3.5 — Polish and trust (~1 week)
+
+1. First-run setup checklist on Settings: connect an AI provider → connect
+   integrations → set the review period, with completion state.
+2. Accessibility sweep: labels, focus states, styled dialogs.
+3. Loading skeletons for panels and tables.
+4. Profile tab consolidation: merge Development Plan into Goals; embed AI
+   insights where they are used.
+
+## Sequencing Notes
+
+* Start with Phase 3.1 plus 3.2 items 1–2: they touch the same files and
+  deliver the most visible improvement to the daily loop.
+* Phase 3.3 deserves the most design care: the 1:1 is the heartbeat of the
+  tool, and the prep brief, topic checkboxes, and follow-up recording were
+  all steps toward it.
+* Phase 3.4 feeds directly into the remaining Phase 2D AI capabilities
+  (review drafting, evidence gap analysis, promotion packets) — the review
+  pack is their surface.
 
 ---
 

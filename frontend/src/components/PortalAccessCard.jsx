@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ShieldOff, RefreshCw } from "lucide-react";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 import {
     getPortalAccess,
     createPortalAccess,
@@ -29,6 +31,8 @@ function PortalAccessCard({ engineerId }) {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
+    const [confirmState, setConfirmState] = useState(null);
+    const { showToast } = useToast();
 
     async function loadAccess() {
         try {
@@ -64,6 +68,7 @@ function PortalAccessCard({ engineerId }) {
                 "Portal access created. Share the password with the engineer " +
                 "out-of-band — it cannot be retrieved again.",
             );
+            showToast("Portal access created");
         } catch (err) {
             setError(err.message);
         } finally {
@@ -85,6 +90,7 @@ function PortalAccessCard({ engineerId }) {
                 "Password reset. Existing sessions were signed out; share the " +
                 "new password with the engineer out-of-band.",
             );
+            showToast("Portal password reset");
         } catch (err) {
             setError(err.message);
         } finally {
@@ -92,23 +98,30 @@ function PortalAccessCard({ engineerId }) {
         }
     }
 
-    async function handleRevoke() {
-        if (!window.confirm("Revoke portal access? The engineer will be signed out and unable to log in.")) {
-            return;
-        }
-        try {
-            setSaving(true);
-            setError("");
-            setNotice("");
-            await revokePortalAccess(engineerId);
-            setResetGenerated("");
-            await loadAccess();
-            setNotice("Portal access revoked.");
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setSaving(false);
-        }
+    function handleRevoke() {
+        setConfirmState({
+            title: "Revoke portal access",
+            message:
+                "Revoke portal access? The engineer will be signed out and " +
+                "unable to log in.",
+            destructive: true,
+            onConfirm: async () => {
+                try {
+                    setSaving(true);
+                    setError("");
+                    setNotice("");
+                    await revokePortalAccess(engineerId);
+                    setResetGenerated("");
+                    await loadAccess();
+                    setNotice("Portal access revoked.");
+                    showToast("Portal access revoked");
+                } catch (err) {
+                    setError(err.message);
+                } finally {
+                    setSaving(false);
+                }
+            },
+        });
     }
 
     if (loading) {
@@ -121,6 +134,7 @@ function PortalAccessCard({ engineerId }) {
     }
 
     return (
+        <>
         <article className="profile-card portal-access-card">
             <h2><KeyRound size={16} /> Portal Access</h2>
 
@@ -219,6 +233,20 @@ function PortalAccessCard({ engineerId }) {
                 </>
             )}
         </article>
+
+        <ConfirmDialog
+            open={Boolean(confirmState)}
+            title={confirmState?.title}
+            message={confirmState?.message}
+            destructive={confirmState?.destructive}
+            confirmLabel="Revoke"
+            onCancel={() => setConfirmState(null)}
+            onConfirm={() => {
+                confirmState?.onConfirm?.();
+                setConfirmState(null);
+            }}
+        />
+        </>
     );
 }
 

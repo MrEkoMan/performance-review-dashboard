@@ -1,17 +1,17 @@
 package main
 
 type Engineer struct {
-	ID           int    `json:"id"`
-	Name         string `json:"name"`
-	Role         string `json:"role"`
-	Level        string `json:"level"`
-	Team         string `json:"team"`
-	CareerGoal   string `json:"careerGoal"`
-	ReviewCycle  string `json:"reviewCycle"`
-	JiraUsername string `json:"jiraUsername,omitempty"`
-	GitHubUsername string `json:"githubUsername,omitempty"`
-	GitlabUsername string `json:"gitlabUsername,omitempty"`
-	Archived     bool   `json:"archived"`
+	ID              int    `json:"id"`
+	Name            string `json:"name"`
+	Role            string `json:"role"`
+	Level           string `json:"level"`
+	Team            string `json:"team"`
+	CareerGoal      string `json:"careerGoal"`
+	ReviewCycle     string `json:"reviewCycle"`
+	JiraUsername    string `json:"jiraUsername,omitempty"`
+	GitHubUsername  string `json:"githubUsername,omitempty"`
+	GitlabUsername  string `json:"gitlabUsername,omitempty"`
+	Archived        bool   `json:"archived"`
 	DepartureDate   string `json:"departureDate,omitempty"`
 	DepartureReason string `json:"departureReason,omitempty"`
 	DepartureNotes  string `json:"departureNotes,omitempty"`
@@ -90,6 +90,7 @@ type AIAnalysis struct {
 	Provider       string `json:"provider"`
 	Model          string `json:"model"`
 	ReviewCycle    string `json:"reviewCycle"`
+	Kind           string `json:"kind"`
 	ContextSummary string `json:"contextSummary"`
 	ContextHash    string `json:"contextHash"`
 	OutputMarkdown string `json:"outputMarkdown"`
@@ -99,6 +100,14 @@ type AIAnalysis struct {
 type AIAnalysisInput struct {
 	Provider    string `json:"provider"`
 	ReviewCycle string `json:"reviewCycle"`
+	Kind        string `json:"kind"`
+}
+
+// allowedAIAnalysisKinds distinguishes holistic insight analyses from 1:1
+// preparation briefs; a missing kind on create defaults to insight.
+var allowedAIAnalysisKinds = map[string]bool{
+	"insight":         true,
+	"one_on_one_prep": true,
 }
 
 type ApplicationSetting struct {
@@ -175,8 +184,8 @@ type OneOnOne struct {
 
 type OnboardingAnswers struct {
 	CareerMotivation struct {
-		EnjoyMost     string `json:"enjoyMost"`
-		EnergyGivers  string `json:"energyGivers"`
+		EnjoyMost      string `json:"enjoyMost"`
+		EnergyGivers   string `json:"energyGivers"`
 		EnergyDrainers string `json:"energyDrainers"`
 		SkillsThisYear string `json:"skillsThisYear"`
 		CareerNext2to3 string `json:"careerNext2to3"`
@@ -228,12 +237,12 @@ type DevelopmentPlanHeader struct {
 // monthly progress rows that follow it. GoalID links the plan goal to a Goal
 // record when the manager has created or connected one.
 type DevelopmentPlanGoal struct {
-	Title           string                  `json:"title"`
-	Goal            string                  `json:"goal"`
-	Why             string                  `json:"why"`
-	SuccessLooksLike string               `json:"successLooksLike"`
-	TargetDate      string                  `json:"targetDate"`
-	MonthlyProgress []DevelopmentPlanMonth  `json:"monthlyProgress"`
+	Title            string                 `json:"title"`
+	Goal             string                 `json:"goal"`
+	Why              string                 `json:"why"`
+	SuccessLooksLike string                 `json:"successLooksLike"`
+	TargetDate       string                 `json:"targetDate"`
+	MonthlyProgress  []DevelopmentPlanMonth `json:"monthlyProgress"`
 }
 
 // DevelopmentPlanMonth is one row of a goal's monthly progress table.
@@ -246,9 +255,9 @@ type DevelopmentPlanMonth struct {
 // DevelopmentPlanAccomplishment is one entry from the Additional
 // Accomplishments section of the plan.
 type DevelopmentPlanAccomplishment struct {
-	Label         string `json:"label"`
+	Label          string `json:"label"`
 	Accomplishment string `json:"accomplishment"`
-	Problem       string `json:"problem"`
+	Problem        string `json:"problem"`
 	ValueDelivered string `json:"valueDelivered"`
 }
 
@@ -274,7 +283,7 @@ type DevelopmentPlanGap struct {
 }
 
 type DevelopmentPlan struct {
-	ID          int64                 `json:"id"`
+	ID           int64                 `json:"id"`
 	EngineerID   int64                 `json:"engineerId"`
 	Title        string                `json:"title"`
 	PlanDate     string                `json:"planDate"`

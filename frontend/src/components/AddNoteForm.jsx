@@ -4,10 +4,12 @@ import {
     createNoteWithAttachment,
     getReviewPeriods,
 } from "../api/performanceApi";
-import { NotepadText, ImagePlus } from "lucide-react";
+import { NotepadText, ImagePlus, ChevronDown, ChevronUp } from "lucide-react";
 import NoteAttachments from "./NoteAttachments.jsx";
+import { useToast } from "./Toast.jsx";
 
 const categories = [
+    "General",
     "Business Impact",
     "Technical Excellence",
     "Operational Excellence",
@@ -29,23 +31,28 @@ function AddNoteForm({
     onCancelEdit,
     engineerMode = false,
     fixedEngineerId = "",
+    alwaysExpanded = false,
+    defaultEngineerId = "",
 }) {
     const [reviewCycles, setReviewCycles] = useState([]);
 
     const createEmptyForm = useCallback(() => ({
-        engineerId: fixedEngineerId || "",
+        engineerId: fixedEngineerId || defaultEngineerId || "",
         noteDate: getToday(),
-        category: "Business Impact",
+        category: "General",
         summary: "",
         details: "",
         impact: "",
         followUpNeeded: false,
         reviewCycle: reviewCycles[0] || "",
-    }), [reviewCycles, fixedEngineerId]);
+    }), [reviewCycles, fixedEngineerId, defaultEngineerId]);
 
     const [form, setForm] = useState(createEmptyForm);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+    // Collapsed by default; editing an existing note auto-expands the body.
+    const [expanded, setExpanded] = useState(false);
+    const { showToast } = useToast();
 
     const [attachmentFile, setAttachmentFile] = useState(null);
     const [attachmentSource, setAttachmentSource] = useState("Microsoft Teams");
@@ -88,6 +95,7 @@ function AddNoteForm({
     useEffect(() => {
         // This form mirrors the note selected by its parent for editing.
         if (noteToEdit) {
+            setExpanded(true);
             setForm({
                 engineerId: String(noteToEdit.engineerId ?? ""),
                 noteDate: noteToEdit.noteDate ?? getToday(),
@@ -145,6 +153,7 @@ function AddNoteForm({
                     ...notePayload,
                     id: noteToEdit.id,
                 });
+                showToast("Note updated");
             } else if (attachmentFile) {
                 const formData = new FormData();
 
@@ -176,7 +185,7 @@ function AddNoteForm({
 
                 setForm(createEmptyForm());
                 resetAttachmentForm();
-
+                showToast("Note saved");
                 if (onNoteCreated) {
                     await onNoteCreated(result.note);
                 }
@@ -184,6 +193,7 @@ function AddNoteForm({
                 const createdNote = await createNote(notePayload);
                 setForm(createEmptyForm());
                 resetAttachmentForm();
+                showToast("Note saved");
                 if (onNoteCreated) {
                     await onNoteCreated(createdNote);
                 }
@@ -212,14 +222,30 @@ function AddNoteForm({
 
     return (
         <form className="form-card" onSubmit={handleSubmit}>
-            <h2>
-                {isEditing
-                    ? "Edit Performance Note"
-                    : engineerMode
-                        ? "Add My Context"
-                        : "Add Performance Note"}
-            </h2>
+            <div className="add-note-header">
+                <h2>
+                    {isEditing
+                        ? "Edit Performance Note"
+                        : engineerMode
+                            ? "Add My Context"
+                            : "Add Performance Note"}
+                </h2>
+                {!isEditing && !alwaysExpanded && (
+                    <button
+                        type="button"
+                        className="add-note-toggle"
+                        onClick={() => setExpanded((current) => !current)}
+                        aria-expanded={expanded}
+                    >
+                        <NotepadText size={16} />
+                        {expanded ? "Hide form" : "Log evidence"}
+                        {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+                )}
+            </div>
 
+            {(alwaysExpanded || expanded) && (
+                <>
             {error && <div className="error">Error: {error}</div>}
 
             {engineerIdLocked ? (
@@ -462,6 +488,8 @@ function AddNoteForm({
 
             {isEditing && noteToEdit?.id && (
                 <NoteAttachments noteId={noteToEdit.id} />
+            )}
+                </>
             )}
         </form>
     );

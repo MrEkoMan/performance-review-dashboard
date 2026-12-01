@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ImagePlus, Trash2 } from "lucide-react";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 import { deleteAttachment } from "../api/performanceApi.js";
 
 const API_ROOT = "http://localhost:8080";
@@ -38,6 +40,8 @@ function AttachmentsPanel({
   const [uploading, setUploading] = useState(false);
   const [storageSetupRequired, setStorageSetupRequired] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   async function loadAttachments() {
     if (!parentId) {
@@ -85,6 +89,7 @@ function AttachmentsPanel({
         input.value = "";
       }
       await loadAttachments();
+      showToast("Screenshot attached");
     } catch (err) {
       if (err.status === 428) {
         setStorageSetupRequired(true);
@@ -96,13 +101,11 @@ function AttachmentsPanel({
   }
 
   async function handleDelete(attachmentId) {
-    if (!window.confirm("Delete this screenshot?")) {
-      return;
-    }
     try {
       setError("");
       await deleteAttachment(attachmentId);
       await loadAttachments();
+      showToast("Screenshot deleted");
     } catch (err) {
       setError(err.message);
     }
@@ -203,7 +206,14 @@ function AttachmentsPanel({
                 className="icon-button danger"
                 title="Delete screenshot"
                 aria-label="Delete screenshot"
-                onClick={() => handleDelete(attachment.id)}
+                onClick={() =>
+                  setConfirmState({
+                    title: "Delete screenshot",
+                    message: "Delete this screenshot? This cannot be undone.",
+                    destructive: true,
+                    onConfirm: () => handleDelete(attachment.id),
+                  })
+                }
               >
                 <Trash2 size={16} />
               </button>
@@ -211,6 +221,19 @@ function AttachmentsPanel({
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

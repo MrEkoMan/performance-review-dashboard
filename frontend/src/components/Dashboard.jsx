@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
     getDashboardAttention,
     getUpcomingOneOnOnes,
@@ -9,13 +10,10 @@ import {
     getEngineers,
     getNotes,
     deleteNote,
-    updateNote,
 } from "../api/performanceApi";
 
 import EngineerFilter from "./EngineerFilter";
 import Metrics from "./Metrics";
-import AddNoteForm from "./AddNoteForm";
-import AddEngineerForm from "./AddEngineerForm";
 import NotesTable from "./NotesTables";
 import NeedsAttentionPanel from "./NeedsAttentionPanel";
 import UpcomingOneOnOnesPanel from "./UpcomingOneOnOnesPanel";
@@ -23,13 +21,50 @@ import OverdueFollowUpsPanel from "./OverdueFollowUpsPanel";
 import GoalStatusPanel from "./GoalStatusPanel";
 import EvidenceRecencyPanel from "./EvidenceRecencyPanel";
 import ReviewReadinessPanel from "./ReviewReadinessPanel";
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
+import {
+    useCapture,
+    useCaptureSaved,
+} from "./CaptureDrawer.jsx";
+
+// Lightweight shimmer placeholder shown while the initial dashboard load is
+// in flight. Purely visual: no data, no interaction, aria-hidden.
+function PanelSkeleton({ lines = 3 }) {
+    return (
+        <div className="panel-skeleton" aria-hidden="true">
+            <div className="panel-skeleton-title" />
+            {Array.from({ length: lines }, (_, index) => (
+                <div className="panel-skeleton-row" key={index} />
+            ))}
+        </div>
+    );
+}
+
+// Scroll a panel section into view (and move keyboard focus to it) when a
+// "Today" strip chip is activated.
+function scrollToPanel(panelRef) {
+    const target = panelRef.current;
+
+    if (!target) {
+        return;
+    }
+
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Make the wrapper focusable on demand so keyboard users are not left
+    // visually behind the smooth scroll.
+    target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+}
 
 function Dashboard() {
+    const { showToast } = useToast();
+    const { openCapture } = useCapture();
+    const [confirmState, setConfirmState] = useState(null);
     const [engineers, setEngineers] = useState([]);
     const [notes, setNotes] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    const [noteToEdit, setNoteToEdit] = useState(null);
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedEngineer, setSelectedEngineer] = useState(null);
     const [includeArchived, setIncludeArchived] = useState(false);
@@ -40,6 +75,57 @@ function Dashboard() {
     const [dashboardGoals, setDashboardGoals] = useState([]);
     const [evidenceRecency, setEvidenceRecency] = useState([]);
     const [reviewReadiness, setReviewReadiness] = useState([]);
+    const [initialLoading, setInitialLoading] = useState(true);
+
+    // Panel collapse state survives reloads so the dashboard returns to the
+    // shape the manager left it in (Phase 1: state persistence). Wrapped in
+    // try/catch for private-browsing storage failures.
+    function readStoredPanelState(key, fallback = false) {
+        try {
+            const stored = window.localStorage.getItem(key);
+            return stored === null ? fallback : stored === "true";
+        } catch {
+            return fallback;
+        }
+    }
+
+    function writeStoredPanelState(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch {
+            // Storage unavailable: the toggle still works, it just does not
+            // persist.
+        }
+    }
+
+    const [goalPanelOpen, setGoalPanelOpen] = useState(
+        () => readStoredPanelState("dashboard.panel.goals"),
+    );
+    const [evidencePanelOpen, setEvidencePanelOpen] = useState(
+        () => readStoredPanelState("dashboard.panel.evidenceRecency"),
+    );
+    const [readinessPanelOpen, setReadinessPanelOpen] = useState(
+        () => readStoredPanelState("dashboard.panel.reviewReadiness"),
+    );
+
+    // The state keeps the <details> panels controlled across re-renders;
+    // localStorage keeps them controlled across reloads.
+    const handleGoalPanelToggle = (event) => {
+        setGoalPanelOpen(event.target.open);
+        writeStoredPanelState("dashboard.panel.goals", event.target.open);
+    };
+    const handleEvidencePanelToggle = (event) => {
+        setEvidencePanelOpen(event.target.open);
+        writeStoredPanelState("dashboard.panel.evidenceRecency", event.target.open);
+    };
+    const handleReadinessPanelToggle = (event) => {
+        setReadinessPanelOpen(event.target.open);
+        writeStoredPanelState("dashboard.panel.reviewReadiness", event.target.open);
+    };
+
+    const attentionRef = useRef(null);
+    const oneOnOnesRef = useRef(null);
+    const followUpsRef = useRef(null);
 
     async function loadEngineers(options = {}) {
         try {
@@ -136,70 +222,62 @@ function Dashboard() {
     }
 
     async function handleDeleteNote(id) {
-        const confirmed = window.confirm(
-            "Are you sure you want to delete this note?"
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        try {
-            await deleteNote(id);
-            await Promise.all([loadNotes(), loadAttention(), loadUpcomingOneOnOnes(oneOnOneWindow)]);
-        } catch (err) {
-            console.error("deleteNote failed:", err);
-            setError(err.message);
-        }
+        setConfirmState({
+            title: "Delete note",
+            message: "Are you sure you want to delete this note?",
+            destructive: true,
+            onConfirm: async () => {
+                try {
+                    await deleteNote(id);
+                    await Promise.all([loadNotes(), loadAttention(), loadUpcomingOneOnOnes(oneOnOneWindow)]);
+                    showToast("Note deleted");
+                } catch (err) {
+                    console.error("deleteNote failed:", err);
+                    setError(err.message);
+                }
+            },
+        });
     }
 
     function handleEditNote(note) {
-        setNoteToEdit(note);
+        // Editing opens the shared capture drawer pre-filled; the table row
+        // stays in place (no scroll-to-top teleport).
+        openCapture({ note });
     }
 
-    async function handleUpdateNote(note) {
-        try {
-            await updateNote(note.id, {
-                engineerId: Number(note.engineerId),
-                noteDate: note.noteDate,
-                category: note.category,
-                summary: note.summary,
-                details: note.details,
-                impact: note.impact,
-                followUpNeeded: note.followUpNeeded,
-                reviewCycle: note.reviewCycle,
-            });
-
-            setNoteToEdit(null);
-            await Promise.all([loadNotes(), loadAttention(), loadUpcomingOneOnOnes(oneOnOneWindow)]);
-        } catch (err) {
-            console.error("updateNote failed:", err);
-            setError(err.message);
+    // The capture drawer lives outside the page; after any note save or new
+    // engineer it re-syncs the reads that depend on notes and engineers.
+    useCaptureSaved((payload) => {
+        if (payload?.type === "engineer-created") {
+            loadEngineers();
+            loadAttention();
+        } else {
+            loadNotes();
+            loadAttention();
+            loadUpcomingOneOnOnes(oneOnOneWindow);
         }
-    }
-
-    async function handleNoteCreated() {
-        await Promise.all([loadNotes(), loadAttention(), loadUpcomingOneOnOnes(oneOnOneWindow)]);
-    }
-
-    async function handleEngineerCreated() {
-        await Promise.all([loadEngineers(), loadAttention()]);
-    }
-
-    function handleCancelEdit() {
-        setNoteToEdit(null);
-    }
-
+    });
     useEffect(() => {
-        // Initial API synchronization. loadEngineers intentionally closes over
-        // the current includeArchived value (false at mount).
-        loadEngineers();
-        loadAttention();
-        loadUpcomingOneOnOnes(14);
-        loadDashboardFollowUps();
-        loadDashboardGoals();
-        loadEvidenceRecency();
-        loadReviewReadiness();
+        // Initial API synchronization: all seven calls run in parallel so the
+        // panels pop in together behind their skeletons instead of
+        // waterfalling. Each loader catches its own errors, so Promise.all
+        // cannot reject. loadEngineers intentionally closes over the current
+        // includeArchived value (false at mount).
+        async function loadInitialData() {
+            await Promise.all([
+                loadEngineers(),
+                loadAttention(),
+                loadUpcomingOneOnOnes(14),
+                loadDashboardFollowUps(),
+                loadDashboardGoals(),
+                loadEvidenceRecency(),
+                loadReviewReadiness(),
+            ]);
+
+            setInitialLoading(false);
+        }
+
+        loadInitialData();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -217,7 +295,7 @@ function Dashboard() {
         // loadNotes intentionally uses the current selectedEngineer value.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedEngineer]);
-    
+
     const filteredNotes = notes.filter((note) => {
         const searchValue = searchTerm.trim().toLowerCase();
 
@@ -232,31 +310,146 @@ function Dashboard() {
             note.details,
             note.impact,
             note.reviewCycle,
-        ].some((value) => 
+        ].some((value) =>
             String(value ?? "")
                 .toLowerCase()
                 .includes(searchValue)
         );
     });
 
+    const highPrioritySignals = attentionItems.filter(
+        (item) => item.severity === "high"
+    ).length;
+
     return (
         <div className="dashboard-header">
+            <ConfirmDialog
+                open={Boolean(confirmState)}
+                title={confirmState?.title}
+                message={confirmState?.message}
+                destructive={confirmState?.destructive}
+                onCancel={() => setConfirmState(null)}
+                onConfirm={() => {
+                    confirmState?.onConfirm?.();
+                    setConfirmState(null);
+                }}
+            />
             <div>
                 <h1>Engineer Manager Dashboard</h1>
                 <p>Track performance evidence through the review cycle.</p>
             </div>
 
             {error && <div className="error">Error: {error}</div>}
-            <NeedsAttentionPanel items={attentionItems} />
-            <UpcomingOneOnOnesPanel
-                meetings={upcomingOneOnOnes}
-                windowDays={oneOnOneWindow}
-                onWindowChange={handleOneOnOneWindowChange}
-            />
-            <OverdueFollowUpsPanel followUps={dashboardFollowUps} />
-            <GoalStatusPanel goals={dashboardGoals} />
-            <EvidenceRecencyPanel engineers={evidenceRecency} />
-            <ReviewReadinessPanel items={reviewReadiness} />
+
+            {/* Triage summary strip: counts are derived from already-loaded
+                panel data, so no extra API calls happen here. */}
+            {initialLoading ? (
+                <div className="today-strip" aria-hidden="true">
+                    <div className="today-chip today-chip-skeleton" />
+                    <div className="today-chip today-chip-skeleton" />
+                    <div className="today-chip today-chip-skeleton" />
+                </div>
+            ) : (
+                <div className="today-strip">
+                    <button
+                        type="button"
+                        className="today-chip today-chip-attention"
+                        onClick={() => scrollToPanel(attentionRef)}
+                    >
+                        <strong>{highPrioritySignals}</strong> high-priority signals
+                    </button>
+                    <button
+                        type="button"
+                        className="today-chip today-chip-one-on-ones"
+                        onClick={() => scrollToPanel(oneOnOnesRef)}
+                    >
+                        <strong>{upcomingOneOnOnes.length}</strong> upcoming 1:1s ({oneOnOneWindow}d)
+                    </button>
+                    <button
+                        type="button"
+                        className="today-chip today-chip-follow-ups"
+                        onClick={() => scrollToPanel(followUpsRef)}
+                    >
+                        <strong>{dashboardFollowUps.length}</strong> overdue follow-ups
+                    </button>
+                </div>
+            )}
+
+            {initialLoading ? (
+                <>
+                    <PanelSkeleton lines={3} />
+
+                    <div className="dashboard-two-col">
+                        <PanelSkeleton lines={2} />
+                        <PanelSkeleton lines={2} />
+                    </div>
+
+                    <PanelSkeleton lines={1} />
+                </>
+            ) : (
+                <>
+                    <div ref={attentionRef}>
+                        <NeedsAttentionPanel items={attentionItems} />
+                    </div>
+
+                    <div className="dashboard-two-col">
+                        <div ref={oneOnOnesRef} className="dashboard-panel-anchor">
+                            <UpcomingOneOnOnesPanel
+                                meetings={upcomingOneOnOnes}
+                                windowDays={oneOnOneWindow}
+                                onWindowChange={handleOneOnOneWindowChange}
+                            />
+                        </div>
+
+                        <div ref={followUpsRef} className="dashboard-panel-anchor">
+                            <OverdueFollowUpsPanel followUps={dashboardFollowUps} />
+                        </div>
+                    </div>
+
+                    {/* Secondary panels are collapsed by default; the manager
+                        expands the ones they want to review. Counts come from
+                        the already-loaded data. Expanded state persists across
+                        reloads via localStorage. */}
+                    <details className="panel-collapsible" open={goalPanelOpen} onToggle={handleGoalPanelToggle}>
+                        <summary>
+                            <span className="panel-collapsible-chevron" aria-hidden="true">
+                                <ChevronRight size={18} />
+                            </span>
+                            <span className="panel-collapsible-title">Goal Status</span>
+                            <span className="panel-collapsible-count">{dashboardGoals.length}</span>
+                        </summary>
+                        <GoalStatusPanel goals={dashboardGoals} />
+                    </details>
+
+                    <details className="panel-collapsible" open={evidencePanelOpen} onToggle={handleEvidencePanelToggle}>
+                        <summary>
+                            <span className="panel-collapsible-chevron" aria-hidden="true">
+                                <ChevronRight size={18} />
+                            </span>
+                            <span className="panel-collapsible-title">Evidence Recency</span>
+                            <span className="panel-collapsible-count">{evidenceRecency.length}</span>
+                        </summary>
+                        <EvidenceRecencyPanel engineers={evidenceRecency} />
+                    </details>
+
+                    <details className="panel-collapsible" open={readinessPanelOpen} onToggle={handleReadinessPanelToggle}>
+                        <summary>
+                            <span className="panel-collapsible-chevron" aria-hidden="true">
+                                <ChevronRight size={18} />
+                            </span>
+                            <span className="panel-collapsible-title">Review-Cycle Readiness</span>
+                            <span className="panel-collapsible-count">{reviewReadiness.length}</span>
+                        </summary>
+                        <ReviewReadinessPanel items={reviewReadiness} />
+                    </details>
+                </>
+            )}
+
+            <Metrics notes={filteredNotes} />
+
+            {/* Filter/search toolbar sits directly above the evidence table it
+                controls (Phase 1: cause and effect stay on one screen). The
+                Metrics row above it is global, not engineer-filtered. */}
             <EngineerFilter
                 engineers={engineers}
                 selectedEngineer={selectedEngineer}
@@ -266,9 +459,9 @@ function Dashboard() {
             />
 
             <div className="search-container">
-                <label htmlFor="notes-search">Search Notes</label>
+                <label htmlFor="note-search">Search Notes</label>
 
-                <input 
+                <input
                     id="note-search"
                     type="search"
                     value={searchTerm}
@@ -277,29 +470,13 @@ function Dashboard() {
                 />
             </div>
 
-            <Metrics notes={filteredNotes} />
-
-            <div className="forms-container">
-                <AddEngineerForm onEngineerCreated={handleEngineerCreated} />
-                <AddNoteForm 
-                    engineers={engineers} 
-                    noteToEdit={noteToEdit}
-                    onNoteCreated={handleNoteCreated}
-                    onNoteUpdated={handleUpdateNote}
-                    onCancelEdit={handleCancelEdit} 
-                />
-            </div>
-
-            <h2>Performance Evidence</h2>
-
-            <p className="results-count">
-                Showing {filteredNotes.length} of {notes.length} notes
-            </p>
-            <NotesTable 
-                notes={filteredNotes} 
-                loading={loading} 
+            <NotesTable
+                notes={filteredNotes}
+                loading={loading}
                 onDelete={handleDeleteNote}
                 onEdit={handleEditNote}
+                resultCount={filteredNotes.length}
+                totalCount={notes.length}
             />
         </div>
     );

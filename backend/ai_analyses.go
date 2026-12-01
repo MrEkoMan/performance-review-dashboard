@@ -16,6 +16,7 @@ import (
 
 const aiAnalysisColumns = `
 	id, engineer_id, provider, model, COALESCE(review_cycle, ''),
+	COALESCE(kind, 'insight'),
 	context_summary, context_hash, output_markdown, created_at`
 
 func getAIAnalyses(w http.ResponseWriter, r *http.Request) {
@@ -24,10 +25,22 @@ func getAIAnalyses(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid engineer ID", http.StatusBadRequest)
 		return
 	}
-	rows, err := db.Query(`
+	query := `
 		SELECT ` + aiAnalysisColumns + ` FROM ai_analyses
-		WHERE engineer_id = ?
-		ORDER BY created_at DESC, id DESC`, engineerID)
+		WHERE engineer_id = ?`
+	args := []any{engineerID}
+	// Kind filtering keeps insight histories and 1:1 prep briefs in their own
+	// panels; an unknown kind is a client bug rather than an empty result.
+	if kind := strings.TrimSpace(r.URL.Query().Get("kind")); kind != "" {
+		if !allowedAIAnalysisKinds[kind] {
+			http.Error(w, "Invalid analysis kind", http.StatusBadRequest)
+			return
+		}
+		query += ` AND kind = ?`
+		args = append(args, kind)
+	}
+	query += ` ORDER BY created_at DESC, id DESC`
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		http.Error(w, "Failed to retrieve AI analyses", http.StatusInternalServerError)
 		return
@@ -85,12 +98,21 @@ func createAIAnalysis(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Provider = strings.TrimSpace(input.Provider)
 	input.ReviewCycle = strings.TrimSpace(input.ReviewCycle)
+	input.Kind = strings.TrimSpace(input.Kind)
+	if input.Kind == "" {
+		// Requests from before the kind distinction default to insights.
+		input.Kind = "insight"
+	}
+	if !allowedAIAnalysisKinds[input.Kind] {
+		http.Error(w, "Unsupported analysis kind", http.StatusBadRequest)
+		return
+	}
 	if !allowedAIProviders[input.Provider] {
 		http.Error(w, "Unsupported AI provider", http.StatusBadRequest)
 		return
 	}
 	if _, err := scanEngineer(db.QueryRow(
-		`SELECT ` + engineerColumns + ` FROM engineers WHERE id = ?`, engineerID,
+		`SELECT `+engineerColumns+` FROM engineers WHERE id = ?`, engineerID,
 	)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Engineer is not found", http.StatusNotFound)
@@ -122,8 +144,13 @@ func createAIAnalysis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prompt, summary, hash, err := buildAnalysisContext(engineerID, input.ReviewCycle)
-	if err != nil {
+	preamble := aiAnalysisPreamble
+	prompt, summary, hash, buildErr := buildAnalysisContext(engineerID, input.ReviewCycle)
+	if input.Kind == "one_on_one_prep" {
+		preamble = aiOneOnOnePrepPreamble
+		prompt, summary, hash, buildErr = buildOneOnOnePrepContext(engineerID)
+	}
+	if buildErr != nil {
 		http.Error(w, "Failed to gather engineer evidence", http.StatusInternalServerError)
 		return
 	}
@@ -143,7 +170,7 @@ func createAIAnalysis(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	output, err := client.analyze(r.Context(), prompt)
+	output, err := client.analyze(r.Context(), preamble, prompt)
 	if err != nil {
 		category := http.StatusBadGateway
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -160,10 +187,10 @@ func createAIAnalysis(w http.ResponseWriter, r *http.Request) {
 
 	result, err := db.Exec(`
 		INSERT INTO ai_analyses
-			(engineer_id, provider, model, review_cycle, context_summary,
+			(engineer_id, provider, model, review_cycle, kind, context_summary,
 			 context_hash, output_markdown)
-		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
-		engineerID, input.Provider, config.Model, input.ReviewCycle,
+		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
+		engineerID, input.Provider, config.Model, input.ReviewCycle, input.Kind,
 		summary, hash, output)
 	if err != nil {
 		http.Error(w, "Failed to save AI analysis", http.StatusInternalServerError)
@@ -175,7 +202,7 @@ func createAIAnalysis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	analysis, err := scanAIAnalysis(db.QueryRow(
-		`SELECT ` + aiAnalysisColumns + ` FROM ai_analyses WHERE id = ?`, id))
+		`SELECT `+aiAnalysisColumns+` FROM ai_analyses WHERE id = ?`, id))
 	if err != nil {
 		http.Error(w, "Analysis saved but could not be retrieved", http.StatusInternalServerError)
 		return
@@ -191,9 +218,9 @@ func scanAIAnalysis(scanner aiAnalysisScanner) (AIAnalysis, error) {
 	var analysis AIAnalysis
 	err := scanner.Scan(
 		&analysis.ID, &analysis.EngineerID, &analysis.Provider,
-		&analysis.Model, &analysis.ReviewCycle, &analysis.ContextSummary,
-		&analysis.ContextHash, &analysis.OutputMarkdown,
-		&analysis.CreatedAt,
+		&analysis.Model, &analysis.ReviewCycle, &analysis.Kind,
+		&analysis.ContextSummary, &analysis.ContextHash,
+		&analysis.OutputMarkdown, &analysis.CreatedAt,
 	)
 	return analysis, err
 }
@@ -206,7 +233,7 @@ func buildAnalysisContext(
 	reviewCycle string,
 ) (string, string, string, error) {
 	engineer, err := scanEngineer(db.QueryRow(
-		`SELECT ` + engineerColumns + ` FROM engineers WHERE id = ?`, engineerID))
+		`SELECT `+engineerColumns+` FROM engineers WHERE id = ?`, engineerID))
 	if err != nil {
 		return "", "", "", err
 	}
@@ -351,14 +378,14 @@ func buildAnalysisContext(
 	}
 
 	summary := analysisContextSummary{
-		Notes:                len(notes),
-		Goals:                len(goals),
-		OneOnOnes:            len(oneOnOnes),
-		FollowUps:            len(followUps),
-		Recognitions:         len(recognitions),
-		DevelopmentPlans:     len(plans),
-		ReviewCycle:          reviewCycle,
-		EngineerName:         engineer.Name,
+		Notes:            len(notes),
+		Goals:            len(goals),
+		OneOnOnes:        len(oneOnOnes),
+		FollowUps:        len(followUps),
+		Recognitions:     len(recognitions),
+		DevelopmentPlans: len(plans),
+		ReviewCycle:      reviewCycle,
+		EngineerName:     engineer.Name,
 	}
 	encoded, err := json.Marshal(summary)
 	if err != nil {
@@ -377,6 +404,208 @@ type analysisContextSummary struct {
 	DevelopmentPlans int    `json:"developmentPlans"`
 	ReviewCycle      string `json:"reviewCycle"`
 	EngineerName     string `json:"engineerName"`
+	Kind             string `json:"kind,omitempty"`
+	NextMeetingDate  string `json:"nextMeetingDate,omitempty"`
+}
+
+// buildOneOnOnePrepContext gathers evidence for a 1:1 meeting brief and
+// returns the prompt, a summary JSON, and the prompt hash. It mirrors
+// buildAnalysisContext but emits the fuller 1:1 meeting fields (manager
+// topics, engineer topics, shared notes) the insight prompt omits, and names
+// the next scheduled meeting in the persona line so the brief is anchored to
+// the upcoming conversation rather than a review cycle.
+func buildOneOnOnePrepContext(engineerID int64) (string, string, string, error) {
+	engineer, err := scanEngineer(db.QueryRow(
+		`SELECT `+engineerColumns+` FROM engineers WHERE id = ?`, engineerID))
+	if err != nil {
+		return "", "", "", err
+	}
+
+	notes, err := analysisNotes(engineerID, "")
+	if err != nil {
+		return "", "", "", err
+	}
+	goals, err := analysisGoals(engineerID, "")
+	if err != nil {
+		return "", "", "", err
+	}
+	oneOnOnes, err := analysisOneOnOnes(engineerID)
+	if err != nil {
+		return "", "", "", err
+	}
+	followUps, err := analysisFollowUps(engineerID)
+	if err != nil {
+		return "", "", "", err
+	}
+	recognitions, err := analysisRecognitions(engineerID, "")
+	if err != nil {
+		return "", "", "", err
+	}
+	plans, err := analysisDevelopmentPlanTitles(engineerID)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	// The scheduled meeting anchors the brief: prefer the earliest upcoming
+	// scheduled row, falling back to the newest scheduled row (an overdue
+	// arrangement is still the conversation to prepare for).
+	today := dashboardNow().Format("2006-01-02")
+	nextMeeting := ""
+	for i := len(oneOnOnes) - 1; i >= 0; i-- {
+		// oneOnOnes is newest-first, so scanning backwards finds the oldest
+		// (earliest) upcoming scheduled meeting first.
+		meeting := oneOnOnes[i]
+		if meeting.Status == "scheduled" && meeting.MeetingDate >= today {
+			nextMeeting = meeting.MeetingDate
+			break
+		}
+	}
+	if nextMeeting == "" {
+		for _, meeting := range oneOnOnes {
+			if meeting.Status == "scheduled" {
+				nextMeeting = meeting.MeetingDate
+				break
+			}
+		}
+	}
+
+	scheduledClause := ""
+	if nextMeeting != "" {
+		scheduledClause = " The next meeting is scheduled for " + nextMeeting + "."
+	}
+	prompt := strings.Builder{}
+	prompt.WriteString(fmt.Sprintf(
+		"You are preparing for the one-on-one meeting with %s, %s %s on the %s team.%s "+
+			"Evidence below covers recent notes, goals, one-on-one history, follow-ups, "+
+			"and recognition. Analyze only this evidence — do not invent facts. Respond in "+
+			"GitHub-flavored markdown with exactly these sections: ## Recent "+
+			"Accomplishments, ## Open Follow-ups, ## Goals Requiring Discussion, ## "+
+			"Previous Action Items, ## Recent Recognition, ## Recurring Topics, ## "+
+			"Suggested Questions. In Suggested Questions, propose 4-6 questions a manager "+
+			"could ask, each grounded in a specific piece of evidence (name the source: a "+
+			"note date, a goal title, or a follow-up description). Keep the brief concise "+
+			"and balanced between accomplishments and growth areas.\n\n",
+		engineer.Name, engineer.Level, engineer.Role, engineer.Team,
+		scheduledClause))
+
+	prompt.WriteString("## Evidence: Engineer Profile\n")
+	prompt.WriteString(fmt.Sprintf("- Role: %s %s\n- Team: %s\n",
+		engineer.Level, engineer.Role, engineer.Team))
+	if engineer.CareerGoal != "" {
+		prompt.WriteString(fmt.Sprintf("- Stated career goal: %s\n", engineer.CareerGoal))
+	}
+
+	prompt.WriteString("\n## Evidence: Performance Notes\n")
+	if len(notes) == 0 {
+		prompt.WriteString("None recorded.\n")
+	} else {
+		for _, note := range notes {
+			prompt.WriteString(fmt.Sprintf(
+				"- %s [%s] %s%s\n",
+				note.NoteDate, note.Category, note.Summary,
+				truncateForAnalysis(note.Impact, "")))
+		}
+	}
+
+	prompt.WriteString("\n## Evidence: Goals\n")
+	if len(goals) == 0 {
+		prompt.WriteString("None recorded.\n")
+	} else {
+		for _, goal := range goals {
+			prompt.WriteString(fmt.Sprintf(
+				"- [%s/%s, %d%%] %s (target %s)%s\n",
+				goal.Status, goal.Priority, goal.ProgressPercent, goal.Title,
+				orNone(goal.TargetDate),
+				truncateForAnalysis(goal.ManagerNotes, " | Manager: ")))
+		}
+	}
+
+	// Unlike the insight prompt, prep needs the full meeting record: the
+	// manager's topics and the engineer's raised topics are the raw material
+	// for continuity between conversations.
+	prompt.WriteString("\n## Evidence: One-on-One Themes\n")
+	if len(oneOnOnes) == 0 {
+		prompt.WriteString("None recorded.\n")
+	} else {
+		for _, meeting := range oneOnOnes {
+			heading := fmt.Sprintf("- %s [status: %s]", meeting.MeetingDate, meeting.Status)
+			if meeting.Status == "scheduled" && meeting.MeetingDate == nextMeeting {
+				heading = fmt.Sprintf("- Upcoming 1:1 scheduled for %s [status: scheduled]",
+					meeting.MeetingDate)
+			}
+			prompt.WriteString(heading + "\n")
+			for _, field := range []struct {
+				label, value string
+			}{
+				{"Wins", meeting.Wins},
+				{"Challenges", meeting.Challenges},
+				{"Career", meeting.CareerDiscussion},
+				{"Feedback", meeting.Feedback},
+				{"Manager topics", meeting.ManagerTopics},
+				{"Engineer topics", meeting.EngineerTopics},
+				{"Shared notes", meeting.SharedNotes},
+				{"Private notes", meeting.PrivateManagerNotes},
+			} {
+				if field.value != "" {
+					prompt.WriteString(fmt.Sprintf("  %s: %s\n",
+						field.label, truncatePlain(field.value)))
+				}
+			}
+		}
+	}
+
+	prompt.WriteString("\n## Evidence: Follow-ups\n")
+	if len(followUps) == 0 {
+		prompt.WriteString("None recorded.\n")
+	} else {
+		for _, item := range followUps {
+			prompt.WriteString(fmt.Sprintf(
+				"- [%s/%s, due %s] %s (owner: %s)\n",
+				item.Status, item.Priority, orNone(item.DueDate),
+				item.Description, orNone(item.Owner)))
+		}
+	}
+
+	prompt.WriteString("\n## Evidence: Recognition\n")
+	if len(recognitions) == 0 {
+		prompt.WriteString("None recorded.\n")
+	} else {
+		for _, recognition := range recognitions {
+			prompt.WriteString(fmt.Sprintf(
+				"- %s [%s from %s] %s%s\n",
+				recognition.RecognitionDate, recognition.Category,
+				recognition.Source, recognition.Summary,
+				truncateForAnalysis(recognition.RelatedWork, " | Related: ")))
+		}
+	}
+
+	if len(plans) > 0 {
+		prompt.WriteString("\n## Evidence: Development Plans\n")
+		for _, plan := range plans {
+			prompt.WriteString(fmt.Sprintf(
+				"- %s (planned %s, cycle %s)\n",
+				plan.Title, orNone(plan.PlanDate), orNone(plan.ReviewCycle)))
+		}
+	}
+
+	summary := analysisContextSummary{
+		Notes:            len(notes),
+		Goals:            len(goals),
+		OneOnOnes:        len(oneOnOnes),
+		FollowUps:        len(followUps),
+		Recognitions:     len(recognitions),
+		DevelopmentPlans: len(plans),
+		ReviewCycle:      "",
+		EngineerName:     engineer.Name,
+		Kind:             "one_on_one_prep",
+		NextMeetingDate:  nextMeeting,
+	}
+	encoded, err := json.Marshal(summary)
+	if err != nil {
+		return "", "", "", err
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(prompt.String())))
+	return prompt.String(), string(encoded), hash, nil
 }
 
 const analysisTextLimit = 500
@@ -472,7 +701,7 @@ func analysisGoals(engineerID int64, reviewCycle string) ([]Goal, error) {
 
 func analysisOneOnOnes(engineerID int64) ([]OneOnOne, error) {
 	rows, err := db.Query(`
-		SELECT ` + oneOnOneColumns + ` FROM one_on_ones
+		SELECT `+oneOnOneColumns+` FROM one_on_ones
 		WHERE engineer_id = ?
 		ORDER BY meeting_date DESC LIMIT ?`,
 		engineerID, analysisOneOnOneLimit)
@@ -493,7 +722,7 @@ func analysisOneOnOnes(engineerID int64) ([]OneOnOne, error) {
 
 func analysisFollowUps(engineerID int64) ([]FollowUp, error) {
 	rows, err := db.Query(`
-		SELECT ` + followUpColumns + ` FROM follow_ups
+		SELECT `+followUpColumns+` FROM follow_ups
 		WHERE engineer_id = ?
 		ORDER BY
 			CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1

@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 import { Dialog } from "@mui/material";
 import { CheckCircle2, Pencil, Plus, Trash2, X } from "lucide-react";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
+
 const statuses = [
   ["open", "Open"],
   ["in_progress", "In progress"],
@@ -72,6 +75,8 @@ function FollowUpsPanel({
   const [statusFilter, setStatusFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   const visibleItems = useMemo(
     () => followUps.filter((item) => !statusFilter || item.status === statusFilter),
@@ -128,6 +133,7 @@ function FollowUpsPanel({
         await onCreate(form);
       }
       closeForm();
+      showToast(editing ? "Follow-up updated" : "Follow-up recorded");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -135,16 +141,21 @@ function FollowUpsPanel({
     }
   }
 
-  async function remove(item) {
-    if (!window.confirm(`Delete the follow-up "${item.description}"?`)) {
-      return;
-    }
-    try {
-      setError("");
-      await onDelete(item.id);
-    } catch (err) {
-      setError(err.message);
-    }
+  function remove(item) {
+    setConfirmState({
+      title: "Delete follow-up",
+      message: `Delete the follow-up "${item.description}"? This cannot be undone.`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          setError("");
+          await onDelete(item.id);
+          showToast("Follow-up deleted");
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
   }
 
   return (
@@ -291,6 +302,19 @@ function FollowUpsPanel({
           </article>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

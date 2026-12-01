@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS ai_analyses (
 	provider TEXT NOT NULL,
 	model TEXT NOT NULL,
 	review_cycle TEXT,
+	kind TEXT NOT NULL DEFAULT 'insight',
 	context_summary TEXT NOT NULL DEFAULT '{}',
 	context_hash TEXT NOT NULL,
 	output_markdown TEXT NOT NULL,
@@ -286,6 +287,9 @@ func initializeDatabase(database *sql.DB) error {
 	}
 	if err := migrateNoteAuthorRoleColumn(database); err != nil {
 		return fmt.Errorf("migrate note author role column: %w", err)
+	}
+	if err := migrateAIAnalysisKindColumn(database); err != nil {
+		return fmt.Errorf("migrate AI analysis kind column: %w", err)
 	}
 	if err := seedManagerFromEnv(); err != nil {
 		return fmt.Errorf("seed manager account: %w", err)
@@ -380,6 +384,21 @@ func migrateEngineerGitlabUsernameColumn(database *sql.DB) error {
 // manager-recorded evidence, which matches the DEFAULT.
 func migrateNoteAuthorRoleColumn(database *sql.DB) error {
 	statement := `ALTER TABLE performance_notes ADD COLUMN author_role TEXT NOT NULL DEFAULT 'manager'`
+	if _, err := database.Exec(statement); err != nil {
+		if strings.Contains(err.Error(), "duplicate column name") {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// migrateAIAnalysisKindColumn adds the kind column to pre-existing ai_analyses
+// tables so 1:1 preparation briefs can be distinguished from holistic
+// performance analyses. Rows written before the column existed are insight
+// analyses, which matches the DEFAULT.
+func migrateAIAnalysisKindColumn(database *sql.DB) error {
+	statement := `ALTER TABLE ai_analyses ADD COLUMN kind TEXT NOT NULL DEFAULT 'insight'`
 	if _, err := database.Exec(statement); err != nil {
 		if strings.Contains(err.Error(), "duplicate column name") {
 			return nil

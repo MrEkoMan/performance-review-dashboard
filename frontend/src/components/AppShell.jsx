@@ -21,6 +21,11 @@ import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 
 import { useAuth } from "../context/useAuth.js";
 import { logout } from "../api/performanceApi.js";
+import OverdueOneOnOnePrompt from "./OverdueOneOnOnePrompt.jsx";
+import {
+    CaptureDrawerProvider,
+    useCapture,
+} from "./CaptureDrawer.jsx";
 
 const drawerWidth = 240;
 
@@ -72,6 +77,7 @@ function Navigation({ onNavigate }) {
 function SessionBar() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
+  const { openCapture } = useCapture();
 
   if (!user) {
     return null;
@@ -89,6 +95,15 @@ function SessionBar() {
 
   return (
     <Box sx={{ ml: "auto", display: "flex", alignItems: "center", gap: 1 }}>
+      {/* Phase 1: capture is always one click away from anywhere in the app,
+          not scrolled to the bottom of the dashboard. */}
+      <Button
+        size="small"
+        variant="contained"
+        onClick={() => openCapture()}
+      >
+        Log evidence
+      </Button>
       <Typography variant="body2" color="text.secondary">
         {user.name || user.email}
       </Typography>
@@ -107,58 +122,66 @@ function AppShell({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh" }}>
-      <AppBar
-        position="fixed"
-        color="default"
-        elevation={0}
-        sx={{ borderBottom: 1, borderColor: "divider", zIndex: (theme) => theme.zIndex.drawer + 1 }}
-      >
-        <Toolbar>
-          <IconButton
-            edge="start"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Open navigation"
-            sx={{ mr: 1, display: { md: "none" } }}
-          >
-            <MenuIcon />
-          </IconButton>
-          <Typography variant="h6" component="div">
-            Engineering Manager OS
-          </Typography>
-          <SessionBar />
-        </Toolbar>
-      </AppBar>
+    // The capture drawer provider wraps the whole shell so the app-bar
+    // button, page CTAs, and table-row edit actions share one drawer.
+    <CaptureDrawerProvider>
+      <Box sx={{ display: "flex", minHeight: "100vh" }}>
+        <AppBar
+          position="fixed"
+          color="default"
+          elevation={0}
+          sx={{ borderBottom: 1, borderColor: "divider", zIndex: (theme) => theme.zIndex.drawer + 1 }}
+        >
+          <Toolbar>
+            <IconButton
+              edge="start"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation"
+              sx={{ mr: 1, display: { md: "none" } }}
+            >
+              <MenuIcon />
+            </IconButton>
+            <Typography variant="h6" component="div">
+              Engineering Manager OS
+            </Typography>
+            <SessionBar />
+          </Toolbar>
+        </AppBar>
 
-      <Drawer
-        variant="temporary"
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        ModalProps={{ keepMounted: true }}
-        sx={{ display: { xs: "block", md: "none" }, "& .MuiDrawer-paper": { width: drawerWidth } }}
-      >
-        <Toolbar />
-        <Navigation onNavigate={() => setMobileOpen(false)} />
-      </Drawer>
+        <Drawer
+          variant="temporary"
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          ModalProps={{ keepMounted: true }}
+          sx={{ display: { xs: "block", md: "none" }, "& .MuiDrawer-paper": { width: drawerWidth } }}
+        >
+          <Toolbar />
+          <Navigation onNavigate={() => setMobileOpen(false)} />
+        </Drawer>
 
-      <Drawer
-        variant="permanent"
-        sx={{
-          display: { xs: "none", md: "block" },
-          width: drawerWidth,
-          flexShrink: 0,
-          "& .MuiDrawer-paper": { width: drawerWidth, boxSizing: "border-box" },
-        }}
-        open
-      >
-        <Toolbar />
-        <Navigation />
-      </Drawer>
+        <Drawer
+          variant="permanent"
+          sx={{
+            display: { xs: "none", md: "block" },
+            width: drawerWidth,
+            flexShrink: 0,
+            "& .MuiDrawer-paper": { width: drawerWidth, boxSizing: "border-box" },
+          }}
+          open
+        >
+          <Toolbar />
+          <Navigation />
+        </Drawer>
 
-      <Box component="div" role="main" sx={{ flexGrow: 1, minWidth: 0, pt: 8 }}>
-        {children}
+        <Box component="div" role="main" sx={{ flexGrow: 1, minWidth: 0, pt: 8 }}>
+          {children}
+        </Box>
+
+        {/* Entry prompt for scheduled 1:1s whose date has passed. Manager-only
+            (the component checks the session role itself). */}
+        <OverdueOneOnOnePrompt />
       </Box>
-    </Box>
+    </CaptureDrawerProvider>
   );
 }
 

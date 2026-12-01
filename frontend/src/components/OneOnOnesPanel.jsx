@@ -2,6 +2,10 @@ import { useMemo, useState } from "react";
 import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Dialog } from "@mui/material";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
+import { parseTopicLines, formatTopicLines } from "./topicLines.js";
+
 const statuses = [
   ["scheduled", "Scheduled"],
   ["completed", "Completed"],
@@ -40,13 +44,22 @@ function daysSince(date) {
   return Math.max(0, Math.floor(elapsed / 86400000));
 }
 
-function OneOnOnesPanel({ meetings = [], onCreate, onUpdate, onDelete, readOnly = false }) {
+function OneOnOnesPanel({
+  meetings = [],
+  onCreate,
+  onUpdate,
+  onDelete,
+  onFollowUp = null,
+  readOnly = false,
+}) {
   const [form, setForm] = useState(emptyMeeting);
   const [editingMeeting, setEditingMeeting] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   const visibleMeetings = useMemo(
     () =>
@@ -105,6 +118,7 @@ function OneOnOnesPanel({ meetings = [], onCreate, onUpdate, onDelete, readOnly 
         await onCreate(form);
       }
       closeForm();
+      showToast(editingMeeting ? "1:1 updated" : "1:1 saved");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -112,13 +126,65 @@ function OneOnOnesPanel({ meetings = [], onCreate, onUpdate, onDelete, readOnly 
     }
   }
 
-  async function remove(meeting) {
-    if (!window.confirm(`Delete the 1:1 from ${meeting.meetingDate}?`)) {
+  function remove(meeting) {
+    setConfirmState({
+      title: "Delete 1:1",
+      message: `Delete the 1:1 from ${meeting.meetingDate}? This cannot be undone.`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          setError("");
+          await onDelete(meeting.id);
+          showToast("1:1 deleted");
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
+  }
+
+  // Toggling a manager topic flips its addressed marker and persists the
+  // meeting immediately, so a topic the manager considers cleared (e.g. an
+  // item seeded from a 1:1 prep brief) stays marked across reloads.
+  async function toggleTopic(meeting, index) {
+    const topics = parseTopicLines(meeting.managerTopics);
+    if (!topics[index]) {
+      return;
+    }
+    topics[index] = {
+      ...topics[index],
+      addressed: !topics[index].addressed,
+    };
+    const managerTopics = formatTopicLines(topics);
+    try {
+      setError("");
+      await onUpdate(meeting.id, { ...meeting, managerTopics });
+      showToast("Topic updated");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // Recording a topic as a follow-up creates a structured follow-up linked
+  // back to this 1:1 (source one_on_one) so it surfaces on the overdue and
+  // needs-attention dashboards like any other action item.
+  async function recordTopicAsFollowUp(meeting, topicText) {
+    if (!onFollowUp) {
       return;
     }
     try {
       setError("");
-      await onDelete(meeting.id);
+      await onFollowUp({
+        sourceType: "one_on_one",
+        sourceId: meeting.id,
+        description: topicText,
+        owner: "Manager",
+        status: "open",
+        priority: "medium",
+        dueDate: meeting.followUpDate || "",
+        notes: `From the 1:1 on ${meeting.meetingDate}.`,
+      });
+      showToast("Follow-up recorded");
     } catch (err) {
       setError(err.message);
     }
@@ -301,7 +367,51 @@ function OneOnOnesPanel({ meetings = [], onCreate, onUpdate, onDelete, readOnly 
               {meeting.challenges && <div><h4>Challenges</h4><p>{meeting.challenges}</p></div>}
               {meeting.careerDiscussion && <div><h4>Career discussion</h4><p>{meeting.careerDiscussion}</p></div>}
               {meeting.feedback && <div><h4>Feedback</h4><p>{meeting.feedback}</p></div>}
-              {meeting.managerTopics && <div><h4>Manager topics</h4><p>{meeting.managerTopics}</p></div>}
+              {meeting.managerTopics && (
+                <div>
+                  <h4>Manager topics</h4>
+                  {readOnly ? (
+                    <p>{meeting.managerTopics}</p>
+                  ) : (
+                    <ul className="one-on-one-topic-list">
+                      {parseTopicLines(meeting.managerTopics).map(
+                        (topic, index) => (
+                          <li key={index}>
+                            <label className="one-on-one-topic-item">
+                              <input
+                                type="checkbox"
+                                checked={topic.addressed}
+                                onChange={() => toggleTopic(meeting, index)}
+                                aria-label={`Mark "${topic.text}" as addressed`}
+                              />
+                              <span
+                                className={
+                                  topic.addressed
+                                    ? "one-on-one-topic-text addressed"
+                                    : "one-on-one-topic-text"
+                                }
+                              >
+                                {topic.text}
+                              </span>
+                            </label>
+                            {onFollowUp && !topic.addressed && (
+                              <button
+                                type="button"
+                                className="link-button one-on-one-topic-followup"
+                                onClick={() =>
+                                  recordTopicAsFollowUp(meeting, topic.text)
+                                }
+                              >
+                                Record as follow-up
+                              </button>
+                            )}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  )}
+                </div>
+              )}
               {meeting.engineerTopics && <div><h4>Engineer topics</h4><p>{meeting.engineerTopics}</p></div>}
               {meeting.sharedNotes && <div className="shared-note"><h4>Shared notes</h4><p>{meeting.sharedNotes}</p></div>}
               {meeting.privateManagerNotes && <div className="private-note"><h4>Private manager notes</h4><p>{meeting.privateManagerNotes}</p></div>}
@@ -309,6 +419,19 @@ function OneOnOnesPanel({ meetings = [], onCreate, onUpdate, onDelete, readOnly 
           </article>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

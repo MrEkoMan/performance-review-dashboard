@@ -3,6 +3,7 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useThemeMode } from "../theme.jsx";
 import AIProvidersSettings from "../components/AIProvidersSettings.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
 
 import {
   deleteIntegration,
@@ -95,6 +96,7 @@ function createEmptyIntegration() {
 function SettingsPage() {
   const { setMode } = useThemeMode();
   const [theme, setTheme] = useState("light");
+  const [confirmState, setConfirmState] = useState(null);
 
   const [storageRoot, setStorageRoot] = useState("");
   const [storageConfigured, setStorageConfigured] = useState(false);
@@ -283,30 +285,29 @@ function SettingsPage() {
       providers.find((item) => item.id === provider)?.name ||
       provider;
 
-    const confirmed = window.confirm(
-      `Remove the saved ${providerName} credential?`
-    );
+    setConfirmState({
+      title: "Remove integration",
+      message: `Remove the saved ${providerName} credential?`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          clearMessages();
+          setDeletingProvider(provider);
 
-    if (!confirmed) {
-      return;
-    }
+          await deleteIntegration(provider);
 
-    try {
-      clearMessages();
-      setDeletingProvider(provider);
+          setSuccessMessage(
+            `${providerName} integration removed.`
+          );
 
-      await deleteIntegration(provider);
-
-      setSuccessMessage(
-        `${providerName} integration removed.`
-      );
-
-      await loadSettings();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setDeletingProvider("");
-    }
+          await loadSettings();
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setDeletingProvider("");
+        }
+      },
+    });
   }
 
   async function handleTestIntegration(provider) {
@@ -370,20 +371,24 @@ function SettingsPage() {
   }
 
   async function handleDeleteReviewPeriod(period) {
-    if (!window.confirm(`Delete review period "${period.label}"?`)) {
-      return;
-    }
-    try {
-      clearMessages();
-      await deleteReviewPeriod(period.id);
-      setSuccessMessage("Review period deleted.");
-      if (editingReviewPeriodId === period.id) {
-        resetReviewPeriodForm();
-      }
-      await loadSettings();
-    } catch (err) {
-      setError(err.message);
-    }
+    setConfirmState({
+      title: "Delete review period",
+      message: `Delete review period "${period.label}"?`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          clearMessages();
+          await deleteReviewPeriod(period.id);
+          setSuccessMessage("Review period deleted.");
+          if (editingReviewPeriodId === period.id) {
+            resetReviewPeriodForm();
+          }
+          await loadSettings();
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
   }
 
   if (loading) {
@@ -396,6 +401,17 @@ function SettingsPage() {
 
   return (
     <main>
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
       <section className="settings-page">
         <header className="settings-header">
           <div>

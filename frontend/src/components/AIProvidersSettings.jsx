@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 import {
   deleteAIProvider,
   getAIProviders,
@@ -68,6 +71,8 @@ function AIProvidersSettings() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   async function loadConfigurations() {
     try {
@@ -118,6 +123,7 @@ function AIProvidersSettings() {
       setSavingProvider(provider.id);
       await saveAIProvider(provider.id, configurations[provider.id]);
       setSuccess(`${provider.name} configuration saved.`);
+      showToast(`${provider.name} configuration saved`);
       await loadConfigurations();
     } catch (err) {
       setError(err.message);
@@ -127,15 +133,13 @@ function AIProvidersSettings() {
   }
 
   async function remove(provider) {
-    if (!window.confirm(`Remove the ${provider.name} AI configuration?`)) {
-      return;
-    }
     try {
       setError("");
       setSuccess("");
       setDeletingProvider(provider.id);
       await deleteAIProvider(provider.id);
       setSuccess(`${provider.name} configuration removed.`);
+      showToast(`${provider.name} configuration removed`);
       await loadConfigurations();
     } catch (err) {
       setError(err.message);
@@ -253,7 +257,14 @@ function AIProvidersSettings() {
                     type="button"
                     className="icon-button danger"
                     disabled={busy}
-                    onClick={() => remove(provider)}
+                    onClick={() =>
+                      setConfirmState({
+                        title: "Remove AI configuration",
+                        message: `Remove the ${provider.name} AI configuration? The saved API key is deleted with it.`,
+                        destructive: true,
+                        onConfirm: () => remove(provider),
+                      })
+                    }
                     aria-label={`Remove ${provider.name} AI configuration`}
                   >
                     <Trash2 size={17} />
@@ -264,6 +275,19 @@ function AIProvidersSettings() {
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Remove"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

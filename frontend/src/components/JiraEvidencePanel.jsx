@@ -4,7 +4,6 @@ import { CheckCircle2, Download, RefreshCw } from "lucide-react";
 import {
   acceptJiraEvidence,
   getJiraEvidence,
-  getTimeline,
 } from "../api/performanceApi.js";
 
 // Default harvest window: the last 90 days, so the button "just works".
@@ -43,7 +42,6 @@ function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
   const [success, setSuccess] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [nextPage, setNextPage] = useState(0);
-  const [page, setPage] = useState(1);
 
   async function loadEvidence(nextPageNumber) {
     try {
@@ -63,7 +61,6 @@ function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
       }
       setHasMore(Boolean(result?.hasMore));
       setNextPage(result?.nextPage || 0);
-      setPage(nextPageNumber || 1);
       // Preselect nothing: the user chooses what counts as evidence.
       setSelected(new Set());
       // Initialize category selections from the suggested note.
@@ -89,7 +86,6 @@ function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
     setRange(defaultRange());
     setError("");
     setSuccess("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engineerId]);
 
   function toggle(issueKey) {

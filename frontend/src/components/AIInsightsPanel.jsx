@@ -4,6 +4,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowRight, Sparkles, Trash2 } from "lucide-react";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 import {
   createAIAnalysis,
   deleteAIAnalysis,
@@ -36,13 +38,15 @@ function AIInsightsPanel({ engineerId, engineer }) {
   const [compareMode, setCompareMode] = useState(false);
   const [compareFromId, setCompareFromId] = useState(null);
   const [compareToId, setCompareToId] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   async function loadPanel() {
     try {
       setError("");
       const [providerData, analysisData] = await Promise.all([
         getAIProviders(),
-        getAIAnalyses(engineerId),
+        getAIAnalyses(engineerId, "insight"),
       ]);
       const enabled = (Array.isArray(providerData) ? providerData : []).filter(
         (item) => item.enabled,
@@ -73,6 +77,7 @@ function AIInsightsPanel({ engineerId, engineer }) {
       });
       setAnalyses((current) => [created, ...current]);
       setSelectedId(created.id);
+      showToast("Insight analysis generated");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -81,9 +86,6 @@ function AIInsightsPanel({ engineerId, engineer }) {
   }
 
   async function handleDelete(analysisId) {
-    if (!window.confirm("Remove this saved analysis?")) {
-      return;
-    }
     try {
       setError("");
       await deleteAIAnalysis(analysisId);
@@ -93,6 +95,7 @@ function AIInsightsPanel({ engineerId, engineer }) {
           ? (analyses.find((item) => item.id !== analysisId)?.id ?? null)
           : current,
       );
+      showToast("Analysis removed");
     } catch (err) {
       setError(err.message);
     }
@@ -250,13 +253,25 @@ function AIInsightsPanel({ engineerId, engineer }) {
                 aria-label="Delete analysis"
                 onClick={(event) => {
                   event.stopPropagation();
-                  handleDelete(analysis.id);
+                  setConfirmState({
+                    title: "Remove saved analysis",
+                    message:
+                      "Remove this saved analysis? This cannot be undone.",
+                    destructive: true,
+                    onConfirm: () => handleDelete(analysis.id),
+                  });
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     event.stopPropagation();
-                    handleDelete(analysis.id);
+                    setConfirmState({
+                      title: "Remove saved analysis",
+                      message:
+                        "Remove this saved analysis? This cannot be undone.",
+                      destructive: true,
+                      onConfirm: () => handleDelete(analysis.id),
+                    });
                   }
                 }}
               >
@@ -343,6 +358,19 @@ function AIInsightsPanel({ engineerId, engineer }) {
           </ReactMarkdown>
         </article>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Remove"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

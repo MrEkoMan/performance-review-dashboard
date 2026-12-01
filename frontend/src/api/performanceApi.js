@@ -127,8 +127,9 @@ export function deleteAIProvider(provider) {
   return request(`/ai-providers/${provider}`, { method: "DELETE" });
 }
 
-export function getAIAnalyses(engineerId) {
-  return request(`/engineers/${engineerId}/ai-analyses`);
+export function getAIAnalyses(engineerId, kind) {
+  const suffix = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+  return request(`/engineers/${engineerId}/ai-analyses${suffix}`);
 }
 
 export function createAIAnalysis(engineerId, input) {

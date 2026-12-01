@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Dialog } from "@mui/material";
 
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
+
 const goalTypes = [
   ["delivery", "Delivery"],
   ["technical_growth", "Technical growth"],
@@ -64,6 +67,8 @@ function GoalsPanel({
   const [statusFilter, setStatusFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   const visibleGoals = useMemo(
     () => goals.filter((goal) => !statusFilter || goal.status === statusFilter),
@@ -125,6 +130,7 @@ function GoalsPanel({
         await onCreate(form);
       }
       closeForm();
+      showToast(editingGoal ? "Goal updated" : "Goal created");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -132,16 +138,21 @@ function GoalsPanel({
     }
   }
 
-  async function remove(goal) {
-    if (!window.confirm(`Delete the goal "${goal.title}"?`)) {
-      return;
-    }
-    try {
-      setError("");
-      await onDelete(goal.id);
-    } catch (err) {
-      setError(err.message);
-    }
+  function remove(goal) {
+    setConfirmState({
+      title: "Delete goal",
+      message: `Delete the goal "${goal.title}"? This cannot be undone.`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          setError("");
+          await onDelete(goal.id);
+          showToast("Goal deleted");
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
   }
 
   return (
@@ -345,6 +356,19 @@ function GoalsPanel({
           </article>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 }

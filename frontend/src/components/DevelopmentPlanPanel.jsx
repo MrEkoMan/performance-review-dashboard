@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { Dialog } from "@mui/material";
 import { parseDevelopmentPlanFile } from "../api/performanceApi";
+import ConfirmDialog from "./ConfirmDialog.jsx";
+import { useToast } from "./Toast.jsx";
 
 // The structured sections of a parsed plan, kept here as data so the read and
 // edit views stay in sync with the backend DevelopmentPlanFields JSON shape.
@@ -59,6 +61,8 @@ function DevelopmentPlanPanel({
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState("");
   const [parseNotice, setParseNotice] = useState("");
+  const [confirmState, setConfirmState] = useState(null);
+  const { showToast } = useToast();
 
   const engineerOptions = useMemo(
     () =>
@@ -256,6 +260,7 @@ function DevelopmentPlanPanel({
         setParseNotice(
           `Created Goal "${created.title}" from this plan and linked it.`,
         );
+        showToast("Goal created from plan");
       }
     } catch (err) {
       setError(err.message);
@@ -282,6 +287,7 @@ function DevelopmentPlanPanel({
         await onCreate(targetEngineerId, payload);
       }
       closeForm();
+      showToast(editing ? "Development plan updated" : "Development plan saved");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -289,14 +295,21 @@ function DevelopmentPlanPanel({
     }
   }
 
-  async function remove(plan) {
-    if (!window.confirm(`Delete "${plan.title}"?`)) return;
-    try {
-      setError("");
-      await onDelete(plan.id);
-    } catch (err) {
-      setError(err.message);
-    }
+  function remove(plan) {
+    setConfirmState({
+      title: "Delete development plan",
+      message: `Delete "${plan.title}"? This cannot be undone.`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          setError("");
+          await onDelete(plan.id);
+          showToast("Development plan deleted");
+        } catch (err) {
+          setError(err.message);
+        }
+      },
+    });
   }
 
   const goalsById = useMemo(() => {
@@ -818,6 +831,19 @@ function DevelopmentPlanPanel({
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        destructive={confirmState?.destructive}
+        confirmLabel="Delete"
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          confirmState?.onConfirm?.();
+          setConfirmState(null);
+        }}
+      />
     </section>
   );
 
