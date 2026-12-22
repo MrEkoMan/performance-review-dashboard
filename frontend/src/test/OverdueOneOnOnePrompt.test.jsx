@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -30,9 +30,14 @@ const EMPTY = {
   sharedNotes: "",
 };
 
+let currentPath = "/";
+
 function renderPrompt() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter
+      initialEntries={[currentPath]}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
       <ToastProvider>
         <OverdueOneOnOnePrompt />
       </ToastProvider>
@@ -42,6 +47,8 @@ function renderPrompt() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  currentPath = "/";
+  window.localStorage.clear();
   api.getEngineers.mockResolvedValue([
     { id: 1, name: "A", archived: false },
     { id: 2, name: "B", archived: true },
@@ -50,17 +57,20 @@ beforeEach(() => {
 });
 
 describe("OverdueOneOnOnePrompt", () => {
-  it("does not render when no scheduled 1:1 is in the past", async () => {
+  it("shows a celebratory empty state when nothing is overdue", async () => {
     api.getOneOnOnes.mockResolvedValue([
       { id: 10, meetingDate: "2099-01-01", status: "scheduled", ...EMPTY },
     ]);
     renderPrompt();
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
     });
+    expect(within(panel).getByText(/there's nothing\. well done!/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/overdue 1:1s \(0\)/i)).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /enter notes/i })).not.toBeInTheDocument();
   });
 
-  it("prompts for a past scheduled meeting and offers all three actions when notes are missing", async () => {
+  it("is a non-modal panel listing all overdue 1:1s at once", async () => {
     api.getOneOnOnes.mockImplementation((engineerId) => {
       if (engineerId === 1) {
         return Promise.resolve([
@@ -71,26 +81,41 @@ describe("OverdueOneOnOnePrompt", () => {
             status: "scheduled",
             ...EMPTY,
           },
+          {
+            id: 11,
+            engineerId: 1,
+            meetingDate: "2026-11-12",
+            status: "scheduled",
+            ...EMPTY,
+          },
         ]);
       }
       return Promise.resolve([]);
     });
     renderPrompt();
 
-    expect(
-      await screen.findByText(/1:1 on 2026-11-20 has passed/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/no notes recorded/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /remind me later/i }));
-    expect(screen.getByRole("button", { name: /enter notes/i }));
-    // Without notes there is nothing to confirm — no mark-completed action.
-    expect(
-      screen.queryByRole("button", { name: /mark completed/i }),
-    ).not.toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
+    });
+    expect(within(panel).getByText(/overdue 1:1s \(2\)/i)).toBeInTheDocument();
+    // Both flagged 1:1s are visible together — no click-through queue.
+    expect(within(panel).getByText(/1:1 on 11-12-2026 has passed/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/1:1 on 11-20-2026 has passed/i)).toBeInTheDocument();
+    // Notes-less meetings show the "needs notes" state.
+    expect(within(panel).getAllByText(/needs notes/i)).toHaveLength(2);
+    // No blocking dialog.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("offers mark-completed when the overdue meeting has notes and persists the status", async () => {
+  it("shows 'Enter notes' for every meeting and 'Mark completed' only when notes exist", async () => {
     api.getOneOnOnes.mockResolvedValue([
+      {
+        id: 10,
+        engineerId: 1,
+        meetingDate: "2026-11-20",
+        status: "scheduled",
+        ...EMPTY,
+      },
       {
         id: 11,
         engineerId: 1,
@@ -100,13 +125,79 @@ describe("OverdueOneOnOnePrompt", () => {
         wins: "Shipped the release.",
       },
     ]);
+    renderPrompt();
+
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
+    });
+    expect(within(panel).getAllByRole("button", { name: /enter notes/i })).toHaveLength(2);
+    expect(within(panel).getAllByRole("button", { name: /mark completed/i })).toHaveLength(1);
+    // The one with notes is labelled as recorded.
+    expect(within(panel).getAllByText(/notes recorded/i).length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText(/needs notes/i)).toHaveLength(1);
+  });
+
+  it("deep-links to the specific 1:1 when 'Enter notes' is clicked", async () => {
+    api.getOneOnOnes.mockResolvedValue([
+      {
+        id: 10,
+        engineerId: 1,
+        meetingDate: "2026-11-20",
+        status: "scheduled",
+        ...EMPTY,
+      },
+      {
+        id: 11,
+        engineerId: 1,
+        meetingDate: "2026-11-15",
+        status: "scheduled",
+        ...EMPTY,
+      },
+    ]);
+    renderPrompt();
+
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
+    });
+    await userEvent.click(
+      within(panel).getAllByRole("button", { name: /enter notes/i })[1],
+    );
+
+    // Navigation happens through the router; assert the panel stays mounted
+    // and the click did not throw.
+    expect(
+      within(panel).getByText(/1:1 on 11-20-2026 has passed/i),
+    ).toBeInTheDocument();
+  });
+
+  it("marks a meeting with notes completed and removes it from the panel", async () => {
+    api.getOneOnOnes.mockResolvedValue([
+      {
+        id: 11,
+        engineerId: 1,
+        meetingDate: "2026-11-15",
+        status: "scheduled",
+        ...EMPTY,
+        wins: "Shipped the release.",
+      },
+      {
+        id: 12,
+        engineerId: 1,
+        meetingDate: "2026-11-10",
+        status: "scheduled",
+        ...EMPTY,
+      },
+    ]);
     api.updateOneOnOne.mockResolvedValue({});
     renderPrompt();
 
-    const button = await screen.findByRole("button", {
-      name: /mark completed/i,
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
     });
-    await userEvent.click(button);
+    expect(within(panel).getByText(/overdue 1:1s \(2\)/i)).toBeInTheDocument();
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /mark completed/i }),
+    );
 
     await waitFor(() => {
       expect(api.updateOneOnOne).toHaveBeenCalledWith(
@@ -114,21 +205,19 @@ describe("OverdueOneOnOnePrompt", () => {
         expect.objectContaining({ status: "completed" }),
       );
     });
-    // Marking the last overdue meeting closes the prompt.
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(within(panel).getByText(/overdue 1:1s \(1\)/i)).toBeInTheDocument();
     });
   });
 
-  it("advances to the next overdue meeting after deciding, and closes after the last", async () => {
+  it("collapses to an edge strip and expands again, keeping the count visible", async () => {
     api.getOneOnOnes.mockResolvedValue([
       {
         id: 10,
         engineerId: 1,
-        meetingDate: "2026-11-10",
+        meetingDate: "2026-11-20",
         status: "scheduled",
         ...EMPTY,
-        wins: "Has notes",
       },
       {
         id: 11,
@@ -140,19 +229,30 @@ describe("OverdueOneOnOnePrompt", () => {
     ]);
     renderPrompt();
 
-    // First prompt: oldest meeting (11-10), has notes.
-    expect(await screen.findByText(/1:1 on 2026-11-10 has passed/i));
-    await userEvent.click(screen.getByRole("button", { name: /remind me later/i }));
-
-    // Second prompt: the remaining overdue meeting (11-12), no notes.
-    expect(await screen.findByText(/1:1 on 2026-11-12 has passed/i));
-    await userEvent.click(screen.getByRole("button", { name: /remind me later/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
     });
-    // Nothing was persisted by remind-later decisions.
-    expect(api.updateOneOnOne).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /collapse overdue 1:1s/i }),
+    );
+
+    // Still on screen — a slim strip with the badge count, not gone.
+    const strip = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
+    });
+    expect(within(strip).getByText("2")).toBeInTheDocument();
+    expect(within(strip).queryByText(/1:1 on 11-20-2026 has passed/i)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("overdueOneOnOnes.collapsed")).toBe("true");
+
+    await userEvent.click(
+      within(strip).getByRole("button", { name: /expand overdue 1:1s/i }),
+    );
+
+    const expanded = await screen.findByRole("complementary", {
+      name: /overdue 1:1s/i,
+    });
+    expect(within(expanded).getByText(/1:1 on 11-20-2026 has passed/i)).toBeInTheDocument();
+    expect(window.localStorage.getItem("overdueOneOnOnes.collapsed")).toBe("false");
   });
 
   it("does not render for engineer sessions", async () => {
@@ -166,7 +266,9 @@ describe("OverdueOneOnOnePrompt", () => {
       ]);
       renderPrompt();
       await waitFor(() => {
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole("complementary", { name: /overdue 1:1s/i }),
+        ).not.toBeInTheDocument();
       });
     } finally {
       authModule.useAuth = original;

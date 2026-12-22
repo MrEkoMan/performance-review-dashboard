@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckSquare, ChevronRight } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 function OverdueFollowUpsPanel({ followUps = [] }) {
   const [engineerId, setEngineerId] = useState("");
@@ -32,9 +33,12 @@ function OverdueFollowUpsPanel({ followUps = [] }) {
         <span className="overdue-total">{visibleItems.length} visible</span>
       </div>
 
-      <div className="overdue-aging">
+      {/* Aging buckets are compact header pills (Phase 3): the four large
+          tile buttons become one tight row so the panel starts with content
+          sooner. They act as toggleable filters, as before. */}
+      <div className="overdue-aging compact">
         <button type="button" className={minimumAge === 0 ? "selected" : ""} onClick={() => setMinimumAge(0)}>
-          <strong>{followUps.length}</strong><span>All overdue</span>
+          <strong>{followUps.length}</strong><span>all</span>
         </button>
         <button type="button" className={minimumAge === 7 ? "selected" : ""} onClick={() => setMinimumAge(7)}>
           <strong>{sevenPlus}</strong><span>7+ days</span>
@@ -92,7 +96,7 @@ function OverdueFollowUpsPanel({ followUps = [] }) {
               </div>
               <h3>{item.description}</h3>
               <p>
-                Due {item.dueDate} · {item.daysOverdue} day
+                Due {formatDate(item.dueDate)} · {item.daysOverdue} day
                 {item.daysOverdue === 1 ? "" : "s"} overdue
               </p>
               {item.notes && <p className="overdue-notes">{item.notes}</p>}

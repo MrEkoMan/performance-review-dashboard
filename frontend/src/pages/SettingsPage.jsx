@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useThemeMode } from "../theme.jsx";
 import AIProvidersSettings from "../components/AIProvidersSettings.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { formatDate, formatDateTime } from "../utils/dates.js";
 
 import {
   deleteIntegration,
@@ -583,7 +584,7 @@ function SettingsPage() {
               <div className="review-period-item" key={period.id}>
                 <div>
                   <strong>{period.label}</strong>
-                  <span>{period.startDate} to {period.endDate}</span>
+                  <span>{formatDate(period.startDate)} to {formatDate(period.endDate)}</span>
                 </div>
                 <span className={`credential-status ${period.phase === "active" ? "configured" : ""}`}>
                   {period.phase}
@@ -767,7 +768,7 @@ function SettingsPage() {
 
                   {integration.updatedAt && (
                     <p className="field-help">
-                      Last updated: {integration.updatedAt}
+                      Last updated: {formatDateTime(integration.updatedAt)}
                     </p>
                   )}
 

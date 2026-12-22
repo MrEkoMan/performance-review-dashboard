@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, FileClock } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 const recencyLabels = {
   never: "No evidence",
@@ -100,7 +101,7 @@ function EvidenceRecencyPanel({ engineers = [] }) {
               <h3>{item.engineerName}</h3>
               <p>
                 {item.lastEvidenceDate
-                  ? `Last evidence ${item.lastEvidenceDate} · ${item.daysSinceEvidence} days ago`
+                  ? `Last evidence ${formatDate(item.lastEvidenceDate)} · ${item.daysSinceEvidence} days ago`
                   : "No performance evidence has been recorded"}
               </p>
               <div className="evidence-recency-counts">

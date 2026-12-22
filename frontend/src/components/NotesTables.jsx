@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Pencil, Trash, Trash2 } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 function NotesTable({
     notes = [],
@@ -49,7 +50,7 @@ function NotesTable({
                     ) : (
                         safeNotes.map((note) => (
                             <tr key={note.id}>
-                                <td>{note.noteDate}</td>
+                                <td>{formatDate(note.noteDate)}</td>
                                 <td>
                                     <Link
                                         className="note-engineer-link"

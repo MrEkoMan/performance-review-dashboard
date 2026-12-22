@@ -4,6 +4,7 @@ import { Dialog } from "@mui/material";
 import { parseDevelopmentPlanFile } from "../api/performanceApi";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDate } from "../utils/dates.js";
 
 // The structured sections of a parsed plan, kept here as data so the read and
 // edit views stay in sync with the backend DevelopmentPlanFields JSON shape.
@@ -355,7 +356,7 @@ function DevelopmentPlanPanel({
                   <div>
                     <h3>{plan.title}</h3>
                     <p className="devplan-meta">
-                      <span>Plan date: {plan.planDate || "—"}</span>
+                      <span>Plan date: {formatDate(plan.planDate) || "—"}</span>
                       {plan.reviewCycle && <span>{plan.reviewCycle}</span>}
                     </p>
                   </div>
@@ -414,7 +415,7 @@ function DevelopmentPlanPanel({
                     {plan.fields.goals.map((g, i) => (
                       <li key={i}>
                         <strong>{g.title || "Untitled goal"}</strong>
-                        {g.targetDate && <span> · {g.targetDate}</span>}
+                        {g.targetDate && <span> · {formatDate(g.targetDate)}</span>}
                         {g.goal && <p>{g.goal}</p>}
                       </li>
                     ))}

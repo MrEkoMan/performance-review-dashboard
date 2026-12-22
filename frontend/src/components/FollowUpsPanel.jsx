@@ -4,6 +4,7 @@ import { CheckCircle2, Pencil, Plus, Trash2, X } from "lucide-react";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDate } from "../utils/dates.js";
 
 const statuses = [
   ["open", "Open"],
@@ -48,13 +49,13 @@ function isOverdue(item) {
 
 function sourceOptions(type, notes, goals, meetings) {
   if (type === "note") {
-    return notes.map((note) => [note.id, `${note.noteDate}: ${note.summary}`]);
+    return notes.map((note) => [note.id, `${formatDate(note.noteDate)}: ${note.summary}`]);
   }
   if (type === "goal") {
     return goals.map((goal) => [goal.id, goal.title]);
   }
   if (type === "one_on_one") {
-    return meetings.map((meeting) => [meeting.id, `1:1 on ${meeting.meetingDate}`]);
+    return meetings.map((meeting) => [meeting.id, `1:1 on ${formatDate(meeting.meetingDate)}`]);
   }
   return [];
 }
@@ -292,12 +293,12 @@ function FollowUpsPanel({
             <div className="follow-up-meta">
               <span><strong>Owner:</strong> {item.owner}</span>
               <span><strong>Priority:</strong> {item.priority}</span>
-              <span><strong>Due:</strong> {item.dueDate || "Not set"}</span>
+              <span><strong>Due:</strong> {formatDate(item.dueDate) || "Not set"}</span>
               {item.sourceType !== "manual" && <span><strong>Source:</strong> {labelFor(sourceTypes, item.sourceType)} #{item.sourceId}</span>}
             </div>
             {item.notes && <p>{item.notes}</p>}
             {item.status === "completed" && (
-              <p className="follow-up-completed"><CheckCircle2 size={16} /> Completed {item.completionDate}</p>
+              <p className="follow-up-completed"><CheckCircle2 size={16} /> Completed {formatDate(item.completionDate)}</p>
             )}
           </article>
         ))}

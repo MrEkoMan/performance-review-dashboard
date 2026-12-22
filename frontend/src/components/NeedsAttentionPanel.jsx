@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-react";
-
-const severities = [
-  ["high", "High"],
-  ["medium", "Medium"],
-  ["low", "Low"],
-];
+import { formatDate } from "../utils/dates.js";
 
 const typeLabels = {
   overdue_follow_up: "Overdue follow-up",
@@ -26,6 +21,7 @@ function NeedsAttentionPanel({ items = [] }) {
   );
   const highCount = items.filter((item) => item.severity === "high").length;
   const mediumCount = items.filter((item) => item.severity === "medium").length;
+  const lowCount = items.filter((item) => item.severity === "low").length;
 
   return (
     <section className="attention-section">
@@ -35,19 +31,43 @@ function NeedsAttentionPanel({ items = [] }) {
           <h2>Needs Attention</h2>
           <p>Deterministic signals from commitments, goals, conversations, and evidence recency.</p>
         </div>
-        <label className="attention-filter">
-          Severity
-          <select value={severity} onChange={(event) => setSeverity(event.target.value)}>
-            <option value="">All</option>
-            {severities.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
       </div>
 
-      <div className="attention-summary">
-        <span><strong>{highCount}</strong> high priority</span>
-        <span><strong>{mediumCount}</strong> medium priority</span>
-        <span><strong>{items.length}</strong> total signals</span>
+      {/* Severity counts live in the header as toggleable pills (Phase 3):
+          the standalone summary strip and severity dropdown are gone. */}
+      <div className="attention-header-pills">
+        <button
+          type="button"
+          className={`attention-pill attention-pill-all${severity === "" ? " selected" : ""}`}
+          onClick={() => setSeverity("")}
+          aria-pressed={severity === ""}
+        >
+          <strong>{items.length}</strong> all
+        </button>
+        <button
+          type="button"
+          className={`attention-pill attention-pill-high${severity === "high" ? " selected" : ""}`}
+          onClick={() => setSeverity(severity === "high" ? "" : "high")}
+          aria-pressed={severity === "high"}
+        >
+          <strong>{highCount}</strong> high
+        </button>
+        <button
+          type="button"
+          className={`attention-pill attention-pill-medium${severity === "medium" ? " selected" : ""}`}
+          onClick={() => setSeverity(severity === "medium" ? "" : "medium")}
+          aria-pressed={severity === "medium"}
+        >
+          <strong>{mediumCount}</strong> medium
+        </button>
+        <button
+          type="button"
+          className={`attention-pill attention-pill-low${severity === "low" ? " selected" : ""}`}
+          onClick={() => setSeverity(severity === "low" ? "" : "low")}
+          aria-pressed={severity === "low"}
+        >
+          <strong>{lowCount}</strong> low
+        </button>
       </div>
 
       <div className="attention-list">
@@ -68,7 +88,7 @@ function NeedsAttentionPanel({ items = [] }) {
               <div className="attention-meta">
                 <span className={`attention-severity attention-severity-${item.severity}`}>{item.severity}</span>
                 <span>{typeLabels[item.itemType] || item.itemType}</span>
-                {item.dueDate && <time>{item.dueDate}</time>}
+                {item.dueDate && <time>{formatDate(item.dueDate)}</time>}
               </div>
               <h3>{item.engineerName}: {item.title}</h3>
               <p>{item.reason}</p>

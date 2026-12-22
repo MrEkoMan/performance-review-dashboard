@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import Metrics from "./Metrics";
 import NotesTable from "./NotesTables";
+import { formatDate } from "../utils/dates.js";
 
 function EngineerProfile ({
     engineer,
@@ -78,7 +79,7 @@ function EngineerProfile ({
 
                         <div>
                             <dt>Most Recent Note</dt>
-                            <dd>{latestNote?.noteDate || "No notes yet"}</dd>
+                            <dd>{formatDate(latestNote?.noteDate) || "No notes yet"}</dd>
                         </div>
                     </dl>
                 </article>

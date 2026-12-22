@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDateTime } from "../utils/dates.js";
 import {
   deleteAIProvider,
   getAIProviders,
@@ -245,7 +246,7 @@ function AIProvidersSettings() {
                 Enabled
               </label>
               {configuration.updatedAt && (
-                <p className="field-help">Last updated: {configuration.updatedAt}</p>
+                <p className="field-help">Last updated: {formatDateTime(configuration.updatedAt)}</p>
               )}
 
               <div className="form-actions">

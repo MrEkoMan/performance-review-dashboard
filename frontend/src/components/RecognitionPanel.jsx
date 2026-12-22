@@ -10,6 +10,7 @@ import {
 import AttachmentsPanel from "./AttachmentsPanel.jsx";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDate } from "../utils/dates.js";
 
 const API_ROOT = "http://localhost:8080";
 
@@ -366,7 +367,7 @@ function RecognitionPanel({
                 )}
               </div>
               <div className="recognition-meta">
-                <span>{item.recognitionDate}</span>
+                <span>{formatDate(item.recognitionDate)}</span>
                 <span>{labelFor(sourceTypes, item.sourceType)}: <strong>{item.source}</strong></span>
                 {item.reviewCycle && <span>{item.reviewCycle}</span>}
                 {thumbnails && thumbnails.length > 0 && (

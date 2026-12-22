@@ -147,7 +147,7 @@ describe("OneOnOnesPanel record-as-follow-up", () => {
         status: "open",
         priority: "medium",
         dueDate: "",
-        notes: "From the 1:1 on 2026-11-20.",
+        notes: "From the 1:1 on 11-20-2026.",
       });
     });
   });

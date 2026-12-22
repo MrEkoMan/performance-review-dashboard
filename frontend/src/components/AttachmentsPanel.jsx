@@ -4,6 +4,7 @@ import { ImagePlus, Trash2 } from "lucide-react";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDate } from "../utils/dates.js";
 import { deleteAttachment } from "../api/performanceApi.js";
 
 const API_ROOT = "http://localhost:8080";
@@ -198,7 +199,7 @@ function AttachmentsPanel({
                   <span>From: {attachment.sourceAuthor}</span>
                 )}
                 {attachment.sourceDate && (
-                  <span>Date: {attachment.sourceDate}</span>
+                  <span>Date: {formatDate(attachment.sourceDate)}</span>
                 )}
               </div>
               <button

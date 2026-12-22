@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Download, RefreshCw } from "lucide-react";
 
 import { acceptGitEvidence, getGitEvidence } from "../api/performanceApi.js";
+import { formatDate } from "../utils/dates.js";
 
 const providerCopy = {
   github: {
@@ -46,7 +47,7 @@ function toEvidenceItem(item) {
 // activity from GitHub or GitLab as suggested evidence notes. Select the
 // cards you want, then accept them as notes. The fetch stays on-demand so
 // opening the panel never fires a provider request unasked.
-function GitEvidencePanel({ provider, engineerId, engineer, onNotesChanged }) {
+function GitEvidencePanel({ provider, engineerId, engineer, onNotesChanged, onStatusChange }) {
   const copy = providerCopy[provider] || providerCopy.github;
   const [range, setRange] = useState(defaultRange);
   const [evidence, setEvidence] = useState([]);
@@ -156,6 +157,24 @@ function GitEvidencePanel({ provider, engineerId, engineer, onNotesChanged }) {
 
   const selectedCount = selected.size;
 
+  // The stepper's collapsed row shows a live one-line summary: selection
+  // progress while choosing, otherwise the fetch state.
+  const summaryLine = loading
+    ? "fetching…"
+    : accepting
+      ? "accepting…"
+      : evidence.length > 0
+        ? selectedCount > 0
+          ? `${selectedCount} of ${evidence.length} selected`
+          : `${evidence.length} fetched`
+        : "";
+
+  useEffect(() => {
+    if (onStatusChange) {
+      onStatusChange(summaryLine);
+    }
+  }, [summaryLine, onStatusChange]);
+
   return (
     <section className="jira-evidence">
       <div className="jira-evidence-header">
@@ -264,7 +283,7 @@ function GitEvidencePanel({ provider, engineerId, engineer, onNotesChanged }) {
                       />
                     )}
                     <span className="jira-evidence-meta">
-                      {(item.occurredAt || "").slice(0, 10)}
+                      {formatDate(item.occurredAt)}
                     </span>
                   </div>
                   <a

@@ -12,8 +12,13 @@ import { X } from "lucide-react";
 
 import AddNoteForm from "./AddNoteForm.jsx";
 import AddEngineerForm from "./AddEngineerForm.jsx";
+import OneOnOnePrepPanel from "./OneOnOnePrepPanel.jsx";
 import { useAuth } from "../context/useAuth.js";
 import { getEngineers, updateNote } from "../api/performanceApi.js";
+import {
+    MOTION_STANDARD,
+    usePrefersReducedMotion,
+} from "./motion.jsx";
 
 const CaptureContext = createContext(null);
 
@@ -25,6 +30,8 @@ export function useCapture() {
         openCapture: () => {},
         closeCapture: () => {},
         subscribeToSaves: () => () => {},
+        openPrep: () => {},
+        closePrep: () => {},
     };
 }
 
@@ -63,6 +70,19 @@ export function CaptureDrawerProvider({ children }) {
     const [defaultEngineerId, setDefaultEngineerId] = useState("");
     const [engineers, setEngineers] = useState([]);
 
+    // Phase 4: a second right-side slide-over hosts 1:1 prep. It shares the
+    // drawer styling with capture but is a separate surface so both can be
+    // independently opened from their own contexts. The opener supplies the
+    // meeting context (list, next date, reload callback) so the prep panel
+    // works against the page's single source of truth.
+    const [prepOpen, setPrepOpen] = useState(false);
+    const [prepEngineerId, setPrepEngineerId] = useState("");
+    const [prepMeetingId, setPrepMeetingId] = useState("");
+    const [prepMeetings, setPrepMeetings] = useState([]);
+    const [prepNextMeetingDate, setPrepNextMeetingDate] = useState("");
+    const [prepOnboardingProfile, setPrepOnboardingProfile] = useState(null);
+    const onPrepMeetingChangedRef = useRef(null);
+
     const saveHandlersRef = useRef(new Set());
 
     const openCapture = useCallback((options = {}) => {
@@ -73,6 +93,24 @@ export function CaptureDrawerProvider({ children }) {
     }, []);
 
     const closeCapture = useCallback(() => setOpen(false), []);
+
+    const openPrep = useCallback((options = {}) => {
+        setPrepEngineerId(options.engineerId ? String(options.engineerId) : "");
+        setPrepMeetingId(options.meetingId ? String(options.meetingId) : "");
+        setPrepMeetings(Array.isArray(options.meetings) ? options.meetings : []);
+        setPrepNextMeetingDate(options.nextMeetingDate || "");
+        setPrepOnboardingProfile(options.onboardingProfile ?? null);
+        onPrepMeetingChangedRef.current = options.onMeetingChanged || null;
+        setPrepOpen(true);
+    }, []);
+
+    const closePrep = useCallback(() => setPrepOpen(false), []);
+
+    // Wrapper handed to the prep panel: forwards the page's reload callback
+    // stored at open time.
+    function handlePrepMeetingChanged() {
+        onPrepMeetingChangedRef.current?.();
+    }
 
     const notifySaved = useCallback((payload) => {
         saveHandlersRef.current.forEach((handler) => handler(payload));
@@ -137,9 +175,13 @@ export function CaptureDrawerProvider({ children }) {
     }
 
     const value = useMemo(
-        () => ({ openCapture, closeCapture, subscribeToSaves }),
-        [openCapture, closeCapture, subscribeToSaves],
+        () => ({ openCapture, closeCapture, subscribeToSaves, openPrep, closePrep }),
+        [openCapture, closeCapture, subscribeToSaves, openPrep, closePrep],
     );
+
+    // Phase 2: the drawer slide honors the OS reduced-motion preference and
+    // the shared motion tokens instead of the MUI defaults.
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     const drawerTitle = noteToEdit
         ? isManager
@@ -157,6 +199,7 @@ export function CaptureDrawerProvider({ children }) {
                 anchor="right"
                 open={open}
                 onClose={closeCapture}
+                transitionDuration={prefersReducedMotion ? 0 : MOTION_STANDARD}
                 sx={{ "& .MuiDrawer-paper": { width: { xs: "100%", sm: 460 } } }}
             >
                 <div className="capture-drawer" aria-label="Capture panel">
@@ -200,6 +243,65 @@ export function CaptureDrawerProvider({ children }) {
                     )}
                 </div>
             </Drawer>
+
+            {/* Phase 4: 1:1 prep slide-over. Mounted manager-side; the prep
+                panel fetches its own provider/analysis data when shown. */}
+            {isManager && (
+                <Drawer
+                    anchor="right"
+                    open={prepOpen}
+                    onClose={closePrep}
+                    transitionDuration={prefersReducedMotion ? 0 : MOTION_STANDARD}
+                    sx={{ "& .MuiDrawer-paper": { width: { xs: "100%", sm: 520 } } }}
+                >
+                    <div className="capture-drawer" aria-label="1:1 prep panel">
+                        <header className="capture-drawer-header">
+                            <h2>1:1 Prep</h2>
+                            <button
+                                type="button"
+                                className="icon-button"
+                                onClick={closePrep}
+                                aria-label="Close 1:1 prep panel"
+                            >
+                                <X size={17} />
+                            </button>
+                        </header>
+
+                        {prepEngineerId && (
+                            <>
+                                {/* Onboarding context (career direction /
+                                    preferred feedback) lives inside the prep
+                                    drawer rather than as a card above the
+                                    meeting list (Phase 4). */}
+                                {prepOnboardingProfile && (
+                                    <div className="onboarding-summary-card in-drawer">
+                                        <p className="profile-eyebrow">From onboarding profile</p>
+                                        {prepOnboardingProfile.answers?.careerMotivation?.careerNext2to3?.trim() && (
+                                            <div>
+                                                <h4>Career direction (next 2-3 years)</h4>
+                                                <p>{prepOnboardingProfile.answers.careerMotivation.careerNext2to3}</p>
+                                            </div>
+                                        )}
+                                        {prepOnboardingProfile.answers?.workingStyle?.preferredFeedback?.trim() && (
+                                            <div>
+                                                <h4>Preferred feedback</h4>
+                                                <p>{prepOnboardingProfile.answers.workingStyle.preferredFeedback}</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                                <OneOnOnePrepPanel
+                                    engineerId={prepEngineerId}
+                                    meetings={prepMeetings}
+                                    nextMeetingDate={prepNextMeetingDate}
+                                    onMeetingChanged={handlePrepMeetingChanged}
+                                    highlightMeetingId={prepMeetingId}
+                                />
+                            </>
+                        )}
+                    </div>
+                </Drawer>
+            )}
         </CaptureContext.Provider>
     );
 }

@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
-import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { Dialog } from "@mui/material";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
 import { parseTopicLines, formatTopicLines } from "./topicLines.js";
+import { useCapture } from "./CaptureDrawer.jsx";
+import { formatDate } from "../utils/dates.js";
 
 const statuses = [
   ["scheduled", "Scheduled"],
@@ -51,6 +53,11 @@ function OneOnOnesPanel({
   onDelete,
   onFollowUp = null,
   readOnly = false,
+  engineerId = "",
+  onPrepMeetingChanged = null,
+  onboardingProfile = null,
+  highlightMeetingId = "",
+  autoEditMeetingId = "",
 }) {
   const [form, setForm] = useState(emptyMeeting);
   const [editingMeeting, setEditingMeeting] = useState(null);
@@ -60,6 +67,57 @@ function OneOnOnesPanel({
   const [error, setError] = useState("");
   const [confirmState, setConfirmState] = useState(null);
   const { showToast } = useToast();
+  const { openPrep } = useCapture();
+
+  // A deep link (e.g. "Enter notes" on the overdue 1:1 panel) carries
+  // ?meeting=<id>. Surface the matching card: clear any status filter that
+  // would hide it and scroll it into view once per target.
+  const scrolledMeetingRef = useRef("");
+  useEffect(() => {
+    if (!highlightMeetingId || scrolledMeetingRef.current === highlightMeetingId) {
+      return undefined;
+    }
+    const target = meetings.find(
+      (meeting) => String(meeting.id) === String(highlightMeetingId),
+    );
+    if (!target) {
+      return undefined;
+    }
+    setStatusFilter("");
+    const timer = setTimeout(() => {
+      const card = document.querySelector(
+        `[data-meeting-id="${highlightMeetingId}"]`,
+      );
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrolledMeetingRef.current = highlightMeetingId;
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [highlightMeetingId, meetings]);
+
+  // With ?edit=1 (the overdue panel's "Enter notes" action) also open the
+  // edit form for the linked meeting so the manager can type notes at once.
+  const autoEditedRef = useRef("");
+  useEffect(() => {
+    if (!autoEditMeetingId || readOnly) {
+      return;
+    }
+    if (autoEditedRef.current === autoEditMeetingId) {
+      return;
+    }
+    const target = meetings.find(
+      (meeting) => String(meeting.id) === String(autoEditMeetingId),
+    );
+    if (!target) {
+      return;
+    }
+    autoEditedRef.current = autoEditMeetingId;
+    setEditingMeeting(target);
+    setForm({ ...emptyMeeting(), ...target });
+    setError("");
+    setShowForm(true);
+  }, [autoEditMeetingId, meetings, readOnly]);
 
   const visibleMeetings = useMemo(
     () =>
@@ -129,7 +187,7 @@ function OneOnOnesPanel({
   function remove(meeting) {
     setConfirmState({
       title: "Delete 1:1",
-      message: `Delete the 1:1 from ${meeting.meetingDate}? This cannot be undone.`,
+      message: `Delete the 1:1 from ${formatDate(meeting.meetingDate)}? This cannot be undone.`,
       destructive: true,
       onConfirm: async () => {
         try {
@@ -182,7 +240,7 @@ function OneOnOnesPanel({
         status: "open",
         priority: "medium",
         dueDate: meeting.followUpDate || "",
-        notes: `From the 1:1 on ${meeting.meetingDate}.`,
+        notes: `From the 1:1 on ${formatDate(meeting.meetingDate)}.`,
       });
       showToast("Follow-up recorded");
     } catch (err) {
@@ -209,11 +267,11 @@ function OneOnOnesPanel({
         <div>
           <CalendarDays size={19} />
           <span>Next 1:1</span>
-          <strong>{nextMeeting?.meetingDate || "Not scheduled"}</strong>
+          <strong>{formatDate(nextMeeting?.meetingDate) || "Not scheduled"}</strong>
         </div>
         <div>
           <span>Last completed</span>
-          <strong>{lastCompleted?.meetingDate || "No history"}</strong>
+          <strong>{formatDate(lastCompleted?.meetingDate) || "No history"}</strong>
         </div>
         <div>
           <span>Days since last 1:1</span>
@@ -340,23 +398,54 @@ function OneOnOnesPanel({
               : "No 1:1 history recorded yet."}
           </p>
         ) : visibleMeetings.map((meeting) => (
-          <article className="one-on-one-card" key={meeting.id}>
+          <article
+            className={
+              "one-on-one-card" +
+              (String(meeting.id) === String(highlightMeetingId)
+                ? " one-on-one-card-highlighted"
+                : "")
+            }
+            data-meeting-id={meeting.id}
+            key={meeting.id}
+          >
             <div className="one-on-one-card-heading">
               <div>
                 <span className={`meeting-status meeting-status-${meeting.status}`}>
                   {statusLabel(meeting.status)}
                 </span>
-                <h3>{meeting.meetingDate}</h3>
+                <h3>{formatDate(meeting.meetingDate)}</h3>
                 {meeting.followUpDate && (
-                  <p>Follow up by {meeting.followUpDate}</p>
+                  <p>Follow up by {formatDate(meeting.followUpDate)}</p>
                 )}
               </div>
               {!readOnly && (
                 <div className="table-actions">
-                  <button type="button" className="icon-button" onClick={() => startEdit(meeting)} aria-label={`Edit 1:1 from ${meeting.meetingDate}`}>
+                  {/* Phase 4: prep opens in the app-level slide-over so the
+                      meeting history stays visible while the brief is built. */}
+                  {meeting.status === "scheduled" && engineerId && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() =>
+                        openPrep({
+                          engineerId,
+                          meetingId: String(meeting.id),
+                          meetings,
+                          nextMeetingDate: nextMeeting?.meetingDate || "",
+                          onMeetingChanged: onPrepMeetingChanged,
+                          onboardingProfile,
+                        })
+                      }
+                      title="Prepare for this 1:1"
+                      aria-label={`Prepare for the 1:1 from ${formatDate(meeting.meetingDate)}`}
+                    >
+                      <Sparkles size={15} />
+                    </button>
+                  )}
+                  <button type="button" className="icon-button" onClick={() => startEdit(meeting)} aria-label={`Edit 1:1 from ${formatDate(meeting.meetingDate)}`}>
                     <Pencil size={15} />
                   </button>
-                  <button type="button" className="icon-button danger" onClick={() => remove(meeting)} aria-label={`Delete 1:1 from ${meeting.meetingDate}`}>
+                  <button type="button" className="icon-button danger" onClick={() => remove(meeting)} aria-label={`Delete 1:1 from ${formatDate(meeting.meetingDate)}`}>
                     <Trash2 size={15} />
                   </button>
                 </div>

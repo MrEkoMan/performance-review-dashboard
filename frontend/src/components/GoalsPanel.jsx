@@ -4,6 +4,7 @@ import { Dialog } from "@mui/material";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDate } from "../utils/dates.js";
 
 const goalTypes = [
   ["delivery", "Delivery"],
@@ -348,7 +349,7 @@ function GoalsPanel({
               <span><strong>{goal.progressPercent}%</strong> complete</span>
               <span>{labelFor(goalTypes, goal.goalType)}</span>
               <span>{goal.priority} priority</span>
-              <span>Target: {goal.targetDate || "Not set"}</span>
+              <span>Target: {formatDate(goal.targetDate) || "Not set"}</span>
             </div>
             {goal.successCriteria && (
               <p className="goal-criteria"><strong>Success:</strong> {goal.successCriteria}</p>

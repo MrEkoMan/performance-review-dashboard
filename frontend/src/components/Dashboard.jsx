@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import {
     getDashboardAttention,
     getUpcomingOneOnOnes,
@@ -27,6 +26,10 @@ import {
     useCapture,
     useCaptureSaved,
 } from "./CaptureDrawer.jsx";
+import {
+    CollapsePanel,
+    FadeIn,
+} from "./motion.jsx";
 
 // Lightweight shimmer placeholder shown while the initial dashboard load is
 // in flight. Purely visual: no data, no interaction, aria-hidden.
@@ -57,6 +60,12 @@ function scrollToPanel(panelRef) {
     target.focus({ preventScroll: true });
 }
 
+// The triage chips are live filters (Phase 3): the focused key selects which
+// dashboard panel renders on its own; null shows everything.
+const FOCUS_ATTENTION = "attention";
+const FOCUS_ONE_ON_ONES = "one-on-ones";
+const FOCUS_FOLLOW_UPS = "follow-ups";
+
 function Dashboard() {
     const { showToast } = useToast();
     const { openCapture } = useCapture();
@@ -76,6 +85,9 @@ function Dashboard() {
     const [evidenceRecency, setEvidenceRecency] = useState([]);
     const [reviewReadiness, setReviewReadiness] = useState([]);
     const [initialLoading, setInitialLoading] = useState(true);
+    // Live triage: which panel (if any) is focused. Clicking a chip focuses
+    // its panel; clicking again (or "Show all") clears focus.
+    const [focusedPanel, setFocusedPanel] = useState(null);
 
     // Panel collapse state survives reloads so the dashboard returns to the
     // shape the manager left it in (Phase 1: state persistence). Wrapped in
@@ -321,6 +333,21 @@ function Dashboard() {
         (item) => item.severity === "high"
     ).length;
 
+    // Chip activation: clicking an already-focused chip clears focus (and
+    // does not scroll); focusing a new chip scrolls to the panel after the
+    // filter swap, so the context lands in view.
+    function handleChipClick(panelKey, panelRef) {
+        if (focusedPanel === panelKey) {
+            setFocusedPanel(null);
+            return;
+        }
+
+        setFocusedPanel(panelKey);
+        // The panel renders alone after the state update; scroll once it is
+        // mounted. requestAnimationFrame defers past the re-render.
+        requestAnimationFrame(() => scrollToPanel(panelRef));
+    }
+
     return (
         <div className="dashboard-header">
             <ConfirmDialog
@@ -342,7 +369,10 @@ function Dashboard() {
             {error && <div className="error">Error: {error}</div>}
 
             {/* Triage summary strip: counts are derived from already-loaded
-                panel data, so no extra API calls happen here. */}
+                panel data, so no extra API calls happen here. Each chip is a
+                live filter (Phase 3): clicking focuses that panel on its own;
+                the focused chip is highlighted and clicking again — or "Show
+                all" — returns to the full dashboard. */}
             {initialLoading ? (
                 <div className="today-strip" aria-hidden="true">
                     <div className="today-chip today-chip-skeleton" />
@@ -353,46 +383,64 @@ function Dashboard() {
                 <div className="today-strip">
                     <button
                         type="button"
-                        className="today-chip today-chip-attention"
-                        onClick={() => scrollToPanel(attentionRef)}
+                        className={`today-chip today-chip-attention micro-lift${focusedPanel === FOCUS_ATTENTION ? " today-chip-active" : ""}`}
+                        aria-pressed={focusedPanel === FOCUS_ATTENTION}
+                        onClick={() => handleChipClick(FOCUS_ATTENTION, attentionRef)}
                     >
                         <strong>{highPrioritySignals}</strong> high-priority signals
                     </button>
                     <button
                         type="button"
-                        className="today-chip today-chip-one-on-ones"
-                        onClick={() => scrollToPanel(oneOnOnesRef)}
+                        className={`today-chip today-chip-one-on-ones micro-lift${focusedPanel === FOCUS_ONE_ON_ONES ? " today-chip-active" : ""}`}
+                        aria-pressed={focusedPanel === FOCUS_ONE_ON_ONES}
+                        onClick={() => handleChipClick(FOCUS_ONE_ON_ONES, oneOnOnesRef)}
                     >
                         <strong>{upcomingOneOnOnes.length}</strong> upcoming 1:1s ({oneOnOneWindow}d)
                     </button>
                     <button
                         type="button"
-                        className="today-chip today-chip-follow-ups"
-                        onClick={() => scrollToPanel(followUpsRef)}
+                        className={`today-chip today-chip-follow-ups micro-lift${focusedPanel === FOCUS_FOLLOW_UPS ? " today-chip-active" : ""}`}
+                        aria-pressed={focusedPanel === FOCUS_FOLLOW_UPS}
+                        onClick={() => handleChipClick(FOCUS_FOLLOW_UPS, followUpsRef)}
                     >
                         <strong>{dashboardFollowUps.length}</strong> overdue follow-ups
                     </button>
+                    {focusedPanel && (
+                        <button
+                            type="button"
+                            className="today-chip today-chip-clear"
+                            onClick={() => setFocusedPanel(null)}
+                        >
+                            Show all
+                        </button>
+                    )}
                 </div>
             )}
 
             {initialLoading ? (
-                <>
-                    <PanelSkeleton lines={3} />
+                <FadeIn>
+                    <>
+                        <PanelSkeleton lines={3} />
 
-                    <div className="dashboard-two-col">
-                        <PanelSkeleton lines={2} />
-                        <PanelSkeleton lines={2} />
-                    </div>
+                        <div className="dashboard-two-col">
+                            <PanelSkeleton lines={2} />
+                            <PanelSkeleton lines={2} />
+                        </div>
 
-                    <PanelSkeleton lines={1} />
-                </>
+                        <PanelSkeleton lines={1} />
+                    </>
+                </FadeIn>
             ) : (
-                <>
-                    <div ref={attentionRef}>
-                        <NeedsAttentionPanel items={attentionItems} />
-                    </div>
+                <FadeIn>
+                    {/* Live triage (Phase 3): when a chip is focused only that
+                        panel renders; otherwise the full stack. */}
+                    {focusedPanel === FOCUS_ATTENTION && (
+                        <div ref={attentionRef}>
+                            <NeedsAttentionPanel items={attentionItems} />
+                        </div>
+                    )}
 
-                    <div className="dashboard-two-col">
+                    {focusedPanel === FOCUS_ONE_ON_ONES && (
                         <div ref={oneOnOnesRef} className="dashboard-panel-anchor">
                             <UpcomingOneOnOnesPanel
                                 meetings={upcomingOneOnOnes}
@@ -400,49 +448,68 @@ function Dashboard() {
                                 onWindowChange={handleOneOnOneWindowChange}
                             />
                         </div>
+                    )}
 
+                    {focusedPanel === FOCUS_FOLLOW_UPS && (
                         <div ref={followUpsRef} className="dashboard-panel-anchor">
                             <OverdueFollowUpsPanel followUps={dashboardFollowUps} />
                         </div>
-                    </div>
+                    )}
+
+                    {!focusedPanel && (
+                        <>
+                            <div ref={attentionRef}>
+                                <NeedsAttentionPanel items={attentionItems} />
+                            </div>
+
+                            <div className="dashboard-two-col">
+                                <div ref={oneOnOnesRef} className="dashboard-panel-anchor">
+                                    <UpcomingOneOnOnesPanel
+                                        meetings={upcomingOneOnOnes}
+                                        windowDays={oneOnOneWindow}
+                                        onWindowChange={handleOneOnOneWindowChange}
+                                    />
+                                </div>
+
+                                <div ref={followUpsRef} className="dashboard-panel-anchor">
+                                    <OverdueFollowUpsPanel followUps={dashboardFollowUps} />
+                                </div>
+                            </div>
+                        </>
+                    )}
 
                     {/* Secondary panels are collapsed by default; the manager
                         expands the ones they want to review. Counts come from
                         the already-loaded data. Expanded state persists across
-                        reloads via localStorage. */}
-                    <details className="panel-collapsible" open={goalPanelOpen} onToggle={handleGoalPanelToggle}>
-                        <summary>
-                            <span className="panel-collapsible-chevron" aria-hidden="true">
-                                <ChevronRight size={18} />
-                            </span>
-                            <span className="panel-collapsible-title">Goal Status</span>
-                            <span className="panel-collapsible-count">{dashboardGoals.length}</span>
-                        </summary>
+                        reloads via localStorage, and open/close is
+                        height-animated (Phase 2 motion system). */}
+                    <CollapsePanel
+                        title="Goal Status"
+                        count={dashboardGoals.length}
+                        open={goalPanelOpen}
+                        onToggle={handleGoalPanelToggle}
+                    >
                         <GoalStatusPanel goals={dashboardGoals} />
-                    </details>
+                    </CollapsePanel>
 
-                    <details className="panel-collapsible" open={evidencePanelOpen} onToggle={handleEvidencePanelToggle}>
-                        <summary>
-                            <span className="panel-collapsible-chevron" aria-hidden="true">
-                                <ChevronRight size={18} />
-                            </span>
-                            <span className="panel-collapsible-title">Evidence Recency</span>
-                            <span className="panel-collapsible-count">{evidenceRecency.length}</span>
-                        </summary>
+                    <CollapsePanel
+                        title="Evidence Recency"
+                        count={evidenceRecency.length}
+                        open={evidencePanelOpen}
+                        onToggle={handleEvidencePanelToggle}
+                    >
                         <EvidenceRecencyPanel engineers={evidenceRecency} />
-                    </details>
+                    </CollapsePanel>
 
-                    <details className="panel-collapsible" open={readinessPanelOpen} onToggle={handleReadinessPanelToggle}>
-                        <summary>
-                            <span className="panel-collapsible-chevron" aria-hidden="true">
-                                <ChevronRight size={18} />
-                            </span>
-                            <span className="panel-collapsible-title">Review-Cycle Readiness</span>
-                            <span className="panel-collapsible-count">{reviewReadiness.length}</span>
-                        </summary>
+                    <CollapsePanel
+                        title="Review-Cycle Readiness"
+                        count={reviewReadiness.length}
+                        open={readinessPanelOpen}
+                        onToggle={handleReadinessPanelToggle}
+                    >
                         <ReviewReadinessPanel items={reviewReadiness} />
-                    </details>
-                </>
+                    </CollapsePanel>
+                </FadeIn>
             )}
 
             <Metrics notes={filteredNotes} />

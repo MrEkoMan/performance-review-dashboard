@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus, Upload, X } from "lucide-react";
 import { Dialog } from "@mui/material";
 import { parseOnboardingFile } from "../api/performanceApi";
+import { formatDate } from "../utils/dates.js";
 
 // The four sections and their questions, keyed to the backend OnboardingAnswers
 // JSON shape. Keeping this as data keeps the read/edit/summary views in sync and
@@ -211,7 +212,7 @@ function OnboardingProfilePanel({ profile, onSave, readOnly = false }) {
       ) : (
         <div className="onboarding-summary">
           <div className="onboarding-meta">
-            <span>Initial 1:1 on {profile.meetingDate || "—"}</span>
+            <span>Initial 1:1 on {formatDate(profile.meetingDate) || "—"}</span>
             <span>{answered}/{totalQuestions} answers captured</span>
           </div>
           {SECTIONS.map((section) => {

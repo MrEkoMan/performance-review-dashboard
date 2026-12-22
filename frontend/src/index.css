@@ -13,6 +13,13 @@
   --border: #e5e7eb;
   --input-border: #d1d5db;
   --primary: #2563eb;
+
+  /* Motion tokens (Phase 2): one duration scale and one easing curve used
+     everywhere, so transitions feel like a single system. CSS honors
+     prefers-reduced-motion globally (see the media query below). */
+  --motion-fast: 160ms;
+  --motion-standard: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root[data-theme="dark"] {
@@ -25,7 +32,7 @@
   --text-secondary: #9ca3af;
   --border: #374151;
   --input-border: #4b5563;
-  --primary: #60a5fa;  
+  --primary: #60a5fa;
 }
 
 body {
@@ -4094,7 +4101,7 @@ a {
 /* Scroll targets get breathing room for the fixed app bar and the sticky
    triage strip so panel headings are not covered after scrollIntoView. */
 .dashboard-panel-anchor,
-.dashboard-header > details.panel-collapsible {
+.dashboard-header .panel-collapsible {
     scroll-margin-top: 128px;
 }
 
@@ -4106,20 +4113,38 @@ a {
     overflow: hidden;
 }
 
-.panel-collapsible > summary {
+/* Button-based panel header (Phase 2: replaces <summary> so the open/close
+   can be height-animated via MUI Collapse). Mirrors the summary styling. */
+.panel-collapsible-summary {
     display: flex;
     align-items: center;
     gap: 10px;
+    width: 100%;
+    margin: 0;
     padding: 14px 18px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
     font-weight: 600;
     font-size: 0.95rem;
+    text-align: left;
     cursor: pointer;
-    list-style: none;
     user-select: none;
+    transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
-.panel-collapsible > summary::-webkit-details-marker {
-    display: none;
+.panel-collapsible-summary:hover {
+    background: var(--surface-muted);
+}
+
+.panel-collapsible-summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
+.panel-collapsible-body {
+    padding: 0;
 }
 
 .panel-collapsible-chevron {
@@ -4238,4 +4263,427 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+}
+
+/* ---- Phase 2 UX roadmap: motion system ---- */
+
+/* Global reduced-motion switch: every CSS transition/animation in the app
+   becomes instant for users who ask the OS for less motion. JS transitions
+   (MUI Collapse/Slide/Fade) check prefers-reduced-motion separately via the
+   usePrefersReducedMotion hook. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Shared micro-feedback: subtle lift on hoverable rows/cards, pressed state
+   on interactive tiles. Uses the motion tokens so timing stays consistent. */
+.micro-lift {
+  transition: transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+.micro-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.micro-lift:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* Focus-visible accent for elements that get the lift treatment, so keyboard
+   users get the same affordance mouse users do. */
+.micro-lift:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Skeleton-to-content cross-fade: the initial dashboard load swaps skeleton
+   placeholders for real panels without a hard jump. Applied by the
+   FadeIn wrapper in motion.jsx. */
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in-up {
+  animation: fade-in-up var(--motion-standard) var(--motion-ease) both;
+}
+
+/* ---- Phase 3 UX roadmap: triage-first dashboard ---- */
+
+/* Focused triage chip: highlighted while its panel is the only one showing. */
+.today-chip-active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--surface) 82%, var(--primary));
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+/* "Show all" resets live-triage focus. */
+.today-chip-clear {
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+
+/* Severity pills in the Needs Attention header: count + toggleable filter.
+   Replaces the old summary strip + severity dropdown pair. */
+.attention-header-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.attention-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+
+.attention-pill strong {
+  font-size: 0.95rem;
+}
+
+.attention-pill:hover {
+  border-color: var(--primary);
+}
+
+.attention-pill.selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--surface) 85%, var(--primary));
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.attention-pill-high strong {
+  color: #b91c1c;
+}
+
+.attention-pill-medium strong {
+  color: #9a3412;
+}
+
+.attention-pill-low strong {
+  color: #1d4ed8;
+}
+
+:root[data-theme="dark"] .attention-pill-high strong {
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .attention-pill-medium strong {
+  color: #fed7aa;
+}
+
+/* Compact header pills for the aging/health bucket rows: tighter padding so
+   the panel body starts sooner (Phase 3 summary-merge). */
+.overdue-aging.compact,
+.goal-health-summary.compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.overdue-aging.compact button,
+.goal-health-summary.compact button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.overdue-aging.compact button strong,
+.goal-health-summary.compact button strong {
+  font-size: 0.95rem;
+}
+
+.overdue-aging.compact button span,
+.goal-health-summary.compact button span {
+  font-size: 0.8rem;
+}
+
+.overdue-aging.compact button.selected,
+.goal-health-summary.compact button.selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--surface) 85%, var(--primary));
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+/* ---- Phase 4 UX roadmap: review-prep mode ---- */
+
+/* Evidence harvest stepper: compact provider toggle row; one provider
+   expanded at a time (Phase 4). */
+.evidence-harvest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.evidence-harvest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.evidence-harvest-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+
+.evidence-harvest-toggle:hover {
+  border-color: var(--primary);
+}
+
+.evidence-harvest-toggle.active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--surface) 85%, var(--primary));
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.evidence-harvest-toggle-label {
+  font-weight: 700;
+}
+
+.evidence-harvest-toggle-summary {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* The expanded harvest panel keeps its own card styling; strip its outer
+   margin so it sits flush inside the stepper body. */
+.evidence-harvest-body .jira-evidence {
+  margin-bottom: 0;
+}
+
+/* Compact 4-stat row on the profile overview (Phase 4): replaces the full
+   Metrics component on this tab. */
+.overview-stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.overview-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.overview-stat-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.overview-stat-label {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+/* Supporting line inside overview cards (recency + open actions). */
+.profile-card-meta {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+/* Onboarding summary inside the prep drawer: tighter than the page-level
+   card variant. */
+.onboarding-summary-card.in-drawer {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem;
+}
+
+/* Left-docked overdue 1:1 panel (OverdueOneOnOnePrompt). Non-modal: the rest
+   of the app stays interactive so any flagged 1:1 can be reached directly.
+   Layout/positioning live in the component's sx; these rules style content. */
+.overdue-one-on-one-panel {
+  padding: 16px 18px 24px;
+}
+
+.overdue-one-on-one-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.overdue-one-on-one-panel-header h2 {
+  margin: 0;
+}
+
+.overdue-one-on-one-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.overdue-one-on-one-item {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.overdue-one-on-one-item-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.overdue-one-on-one-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.overdue-one-on-one-badge.needs-notes {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.overdue-one-on-one-badge.has-notes {
+  background: #dcfce7;
+  color: #166534;
+}
+
+:root[data-theme="dark"] .overdue-one-on-one-badge.needs-notes {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+:root[data-theme="dark"] .overdue-one-on-one-badge.has-notes {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+.overdue-one-on-one-date {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.overdue-one-on-one-hint {
+  margin: 4px 0 10px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.overdue-one-on-one-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Collapsed strip: a slim always-visible edge tab with a count badge. */
+.overdue-one-on-one-panel-collapsed {
+  cursor: default;
+}
+
+.overdue-one-on-one-collapsed-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.overdue-one-on-one-collapsed-done {
+  color: #16a34a;
+}
+
+:root[data-theme="dark"] .overdue-one-on-one-collapsed-done {
+  color: #86efac;
+}
+
+/* Nothing overdue: a calm, celebratory empty state. */
+.overdue-one-on-one-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 8px 10px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.overdue-one-on-one-empty p {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.overdue-one-on-one-empty-icon {
+  color: #16a34a;
+}
+
+:root[data-theme="dark"] .overdue-one-on-one-empty-icon {
+  color: #86efac;
+}
+
+/* Highlight the 1:1 card a deep link (?meeting=ID) landed on. */
+.one-on-one-card.one-on-one-card-highlighted {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent);
 }

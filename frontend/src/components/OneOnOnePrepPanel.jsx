@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { CalendarClock, ClipboardCheck, Sparkles, Trash2 } from "lucide-react";
 
 import { useToast } from "./Toast.jsx";
+import { formatDate, formatDateTime } from "../utils/dates.js";
 import {
   createAIAnalysis,
   createOneOnOne,
@@ -40,6 +41,7 @@ function OneOnOnePrepPanel({
   nextMeetingDate,
   meetings,
   onMeetingChanged,
+  highlightMeetingId = "",
 }) {
   const [providers, setProviders] = useState([]);
   const [providerId, setProviderId] = useState("");
@@ -97,8 +99,12 @@ function OneOnOnePrepPanel({
       first.meetingDate.localeCompare(second.meetingDate),
     )[0];
   useEffect(() => {
-    setSelectedMeetingId((current) => current || nextScheduledMeeting?.id || "");
-  }, [nextScheduledMeeting?.id]);
+    // An explicit meeting from the launcher (e.g. the prep button on a
+    // specific scheduled meeting card) wins over the next-scheduled default.
+    setSelectedMeetingId(
+      (current) => current || highlightMeetingId || nextScheduledMeeting?.id || "",
+    );
+  }, [nextScheduledMeeting?.id, highlightMeetingId]);
 
   async function handleGenerate() {
     try {
@@ -252,7 +258,7 @@ function OneOnOnePrepPanel({
       {nextMeetingDate && (
         <div className="one-on-one-prep-banner">
           <CalendarClock size={15} />
-          Preparing for 1:1 on {nextMeetingDate}
+          Preparing for 1:1 on {formatDate(nextMeetingDate)}
         </div>
       )}
 
@@ -316,7 +322,7 @@ function OneOnOnePrepPanel({
                 {analysis.model ? ` · ${analysis.model}` : ""}
               </span>
               <span className="ai-insights-history-meta">
-                {new Date(analysis.createdAt + "Z").toLocaleString()}
+                {formatDateTime(analysis.createdAt)}
               </span>
               <span
                 role="button"
@@ -380,7 +386,7 @@ function OneOnOnePrepPanel({
                     >
                       {scheduledMeetings.map((meeting) => (
                         <option key={meeting.id} value={meeting.id}>
-                          {meeting.meetingDate}
+                          {formatDate(meeting.meetingDate)}
                         </option>
                       ))}
                     </select>

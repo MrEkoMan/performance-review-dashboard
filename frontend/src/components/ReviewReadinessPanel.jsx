@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarCheck, ChevronRight } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 const readinessLabels = {
   ready: "Ready",
@@ -112,7 +113,7 @@ function ReviewReadinessPanel({ items = [] }) {
               <h3>{item.engineerName}</h3>
               {item.periodEnd && (
                 <p>
-                  Period {item.periodStart} to {item.periodEnd}
+                  Period {formatDate(item.periodStart)} to {formatDate(item.periodEnd)}
                   {item.daysUntilEnd >= 0
                     ? ` · ${item.daysUntilEnd} days remaining`
                     : ` · ended ${Math.abs(item.daysUntilEnd)} days ago`}

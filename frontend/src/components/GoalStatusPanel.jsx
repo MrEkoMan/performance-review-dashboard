@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Target } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 const healthLabels = {
   blocked: "Blocked",
@@ -39,7 +40,10 @@ function GoalStatusPanel({ goals = [] }) {
         <span className="goal-status-total">{visibleGoals.length} visible</span>
       </div>
 
-      <div className="goal-health-summary">
+      {/* Health buckets are compact header pills (Phase 3): the five large
+          tile buttons become one tight row so the panel starts with content
+          sooner. They act as toggleable filters, as before. */}
+      <div className="goal-health-summary compact">
         {["", "blocked", "overdue", "at_risk", "on_track"].map((value) => (
           <button
             type="button"
@@ -48,7 +52,7 @@ function GoalStatusPanel({ goals = [] }) {
             key={value || "all"}
           >
             <strong>{value ? countHealth(value) : goals.length}</strong>
-            <span>{value ? healthLabels[value] : "All active"}</span>
+            <span>{value ? healthLabels[value] : "all"}</span>
           </button>
         ))}
       </div>
@@ -105,7 +109,7 @@ function GoalStatusPanel({ goals = [] }) {
               <p>
                 {goal.progressPercent}% complete
                 {goal.expectedProgress > 0 && ` · ${goal.expectedProgress}% expected`}
-                {goal.targetDate && ` · Target ${goal.targetDate}`}
+                {goal.targetDate && ` · Target ${formatDate(goal.targetDate)}`}
               </p>
             </div>
             <ChevronRight className="goal-status-chevron" size={20} />

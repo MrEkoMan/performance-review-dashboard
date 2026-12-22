@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { CalendarDays, ChevronRight } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 function timingLabel(daysUntil) {
   if (daysUntil < 0) {
@@ -50,12 +51,12 @@ function UpcomingOneOnOnesPanel({
                   {timingLabel(meeting.daysUntil)}
                 </span>
                 <h3>{meeting.engineerName}</h3>
-                <time>{meeting.meetingDate}</time>
+                <time>{formatDate(meeting.meetingDate)}</time>
               </div>
             </div>
 
             <dl className="upcoming-context">
-              <div><dt>Last completed</dt><dd>{meeting.lastCompletedDate || "No history"}</dd></div>
+              <div><dt>Last completed</dt><dd>{formatDate(meeting.lastCompletedDate) || "No history"}</dd></div>
               <div><dt>Open follow-ups</dt><dd>{meeting.openFollowUps}</dd></div>
               <div><dt>Blocked goals</dt><dd>{meeting.blockedGoals}</dd></div>
               <div><dt>Overdue goals</dt><dd>{meeting.overdueGoals}</dd></div>

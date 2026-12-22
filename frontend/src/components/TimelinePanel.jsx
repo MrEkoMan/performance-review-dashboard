@@ -6,6 +6,7 @@ import {
   FileText,
   Target,
 } from "lucide-react";
+import { formatDate } from "../utils/dates.js";
 
 const eventTypes = [
   ["evidence", "Evidence"],
@@ -104,7 +105,7 @@ function TimelinePanel({ events = [], reviewCycle = "", onNavigate }) {
                 <div className="timeline-event-heading">
                   <div>
                     <span className="timeline-type">{labelFor(event.eventType)}</span>
-                    <time>{event.eventDate}</time>
+                    <time>{formatDate(event.eventDate)}</time>
                     <h3>{event.title}</h3>
                   </div>
                   <button type="button" className="timeline-source-link" onClick={() => onNavigate(tabByType[event.eventType])}>

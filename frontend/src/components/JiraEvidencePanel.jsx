@@ -5,6 +5,7 @@ import {
   acceptJiraEvidence,
   getJiraEvidence,
 } from "../api/performanceApi.js";
+import { formatDate } from "../utils/dates.js";
 
 // Default harvest window: the last 90 days, so the button "just works".
 function defaultRange() {
@@ -31,7 +32,7 @@ function toEvidenceItem(item) {
   };
 }
 
-function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
+function JiraEvidencePanel({ engineerId, engineer, onNotesChanged, onStatusChange }) {
   const [range, setRange] = useState(defaultRange);
   const [evidence, setEvidence] = useState([]);
   const [selected, setSelected] = useState(new Set());
@@ -133,6 +134,24 @@ function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
   }
 
   const selectedCount = selected.size;
+
+  // The stepper's collapsed row shows a live one-line summary: selection
+  // progress while choosing, otherwise the fetch state.
+  const summaryLine = loading
+    ? "fetching…"
+    : accepting
+      ? "accepting…"
+      : evidence.length > 0
+        ? selectedCount > 0
+          ? `${selectedCount} of ${evidence.length} selected`
+          : `${evidence.length} fetched`
+        : "";
+
+  useEffect(() => {
+    if (onStatusChange) {
+      onStatusChange(summaryLine);
+    }
+  }, [summaryLine, onStatusChange]);
 
   return (
     <section className="jira-evidence">
@@ -240,7 +259,7 @@ function JiraEvidencePanel({ engineerId, engineer, onNotesChanged }) {
                       />
                     )}
                     <span className="jira-evidence-meta">
-                      {(item.resolvedDate || "").slice(0, 10)}
+                      {formatDate(item.resolvedDate)}
                     </span>
                   </div>
                   <a

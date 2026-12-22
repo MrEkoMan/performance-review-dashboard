@@ -6,6 +6,7 @@ import { ArrowRight, Sparkles, Trash2 } from "lucide-react";
 
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import { useToast } from "./Toast.jsx";
+import { formatDateTime } from "../utils/dates.js";
 import {
   createAIAnalysis,
   deleteAIAnalysis,
@@ -244,7 +245,7 @@ function AIInsightsPanel({ engineerId, engineer }) {
               </span>
               <span className="ai-insights-history-meta">
                 {analysis.reviewCycle || "All cycles"} ·{" "}
-                {new Date(analysis.createdAt + "Z").toLocaleString()}
+                {formatDateTime(analysis.createdAt)}
               </span>
               <span
                 role="button"
@@ -296,7 +297,7 @@ function AIInsightsPanel({ engineerId, engineer }) {
                   <span className="ai-insights-compare-label">From</span>
                   <strong>
                     {compareFrom.reviewCycle || "All cycles"} ·{" "}
-                    {new Date(compareFrom.createdAt + "Z").toLocaleString()}
+                    {formatDateTime(compareFrom.createdAt)}
                   </strong>
                 </div>
                 <ArrowRight size={18} />
@@ -304,7 +305,7 @@ function AIInsightsPanel({ engineerId, engineer }) {
                   <span className="ai-insights-compare-label">To</span>
                   <strong>
                     {compareTo.reviewCycle || "All cycles"} ·{" "}
-                    {new Date(compareTo.createdAt + "Z").toLocaleString()}
+                    {formatDateTime(compareTo.createdAt)}
                   </strong>
                 </div>
               </div>
